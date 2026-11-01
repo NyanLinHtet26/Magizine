@@ -38,14 +38,19 @@ public class Result<T>
 
     public T? Data { get; set; }
 
-    public static Result<T> Success(T data, string code = DefaultSuccessCode)
+    public static Result<T> Success(T data)
+    {
+        return new Result<T> { Data = data, RespCode = DefaultSuccessCode, RespType = EnumRespType.Success };
+    }
+
+    public static Result<T> Success(T data, string code)
     {
         return new Result<T> { Data = data, RespCode = code, RespType = EnumRespType.Success };
     }
 
-    public static Result<T> Success(string code = DefaultSuccessCode)
+    public static Result<T> Success()
     {
-        return new Result<T> { RespCode = code, RespType = EnumRespType.Success };
+        return new Result<T> { RespCode = DefaultSuccessCode, RespType = EnumRespType.Success };
     }
 
     public static Result<T> Error(T data, string code)

@@ -126,12 +126,12 @@ public sealed class ArticleService
             if (req.CoverPhoto is not null)
             {
                 var coverUpload = await _fileStorage.SavePhotoAsync(req.CoverPhoto, "articles", ct);
-                if (coverUpload.IsError)
+                if (coverUpload.IsError || string.IsNullOrWhiteSpace(coverUpload.Data))
                 {
                     return Result<RequestArticleResModel>.Error(coverUpload.RespCode, coverUpload.RespDesp ?? "Invalid cover photo.");
                 }
 
-                coverPhotoUrl = coverUpload.Data!;
+                coverPhotoUrl = coverUpload.Data;
                 newlySavedFiles.Add(coverPhotoUrl);
             }
 
@@ -168,19 +168,24 @@ public sealed class ArticleService
                 for (var i = 0; i < req.GalleryItems.Count; i++)
                 {
                     var item = req.GalleryItems[i];
+                    if (item.File is null || item.File.Length == 0)
+                    {
+                        continue;
+                    }
+
                     var photoUpload = await _fileStorage.SavePhotoAsync(item.File, "articles", ct);
-                    if (photoUpload.IsError)
+                    if (photoUpload.IsError || string.IsNullOrWhiteSpace(photoUpload.Data))
                     {
                         await _fileStorage.DeletePhotosAsync(newlySavedFiles, CancellationToken.None);
                         return Result<RequestArticleResModel>.Error(photoUpload.RespCode, $"Gallery photo #{i + 1}: {photoUpload.RespDesp}");
                     }
 
-                    newlySavedFiles.Add(photoUpload.Data!);
+                    newlySavedFiles.Add(photoUpload.Data);
                     photoEntities.Add(new TblArticlePhoto
                     {
                         ArticlePhotoId = Ulid.NewUlid().ToString(),
                         RequestArticleId = requestArticleId,
-                        PhotoUrl = photoUpload.Data!,
+                        PhotoUrl = photoUpload.Data,
                         Caption = item.Caption?.Trim(),
                         Credit = item.Credit?.Trim(),
                         SortOrder = item.SortOrder > 0 ? item.SortOrder : i + 1,
@@ -262,13 +267,13 @@ public sealed class ArticleService
             if (req.CoverPhoto is not null)
             {
                 var coverUpload = await _fileStorage.SavePhotoAsync(req.CoverPhoto, "articles", ct);
-                if (coverUpload.IsError)
+                if (coverUpload.IsError || string.IsNullOrWhiteSpace(coverUpload.Data))
                 {
                     return Result<RequestArticleResModel>.Error(coverUpload.RespCode, coverUpload.RespDesp ?? "Invalid cover photo.");
                 }
 
-                newlySavedFiles.Add(coverUpload.Data!);
-                requestArticle.PhotoUrl = coverUpload.Data!;
+                newlySavedFiles.Add(coverUpload.Data);
+                requestArticle.PhotoUrl = coverUpload.Data;
             }
             else if (!string.IsNullOrWhiteSpace(req.PhotoUrl))
             {
@@ -294,19 +299,24 @@ public sealed class ArticleService
                 for (var i = 0; i < req.NewGalleryItems.Count; i++)
                 {
                     var item = req.NewGalleryItems[i];
+                    if (item.File is null || item.File.Length == 0)
+                    {
+                        continue;
+                    }
+
                     var photoUpload = await _fileStorage.SavePhotoAsync(item.File, "articles", ct);
-                    if (photoUpload.IsError)
+                    if (photoUpload.IsError || string.IsNullOrWhiteSpace(photoUpload.Data))
                     {
                         await _fileStorage.DeletePhotosAsync(newlySavedFiles, CancellationToken.None);
                         return Result<RequestArticleResModel>.Error(photoUpload.RespCode, $"New gallery photo #{i + 1}: {photoUpload.RespDesp}");
                     }
 
-                    newlySavedFiles.Add(photoUpload.Data!);
+                    newlySavedFiles.Add(photoUpload.Data);
                     _db.TblArticlePhotos.Add(new TblArticlePhoto
                     {
                         ArticlePhotoId = Ulid.NewUlid().ToString(),
                         RequestArticleId = requestArticle.RequestArticleId,
-                        PhotoUrl = photoUpload.Data!,
+                        PhotoUrl = photoUpload.Data,
                         Caption = item.Caption?.Trim(),
                         Credit = item.Credit?.Trim(),
                         SortOrder = item.SortOrder > 0 ? item.SortOrder : i + 1,

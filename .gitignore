@@ -40,3 +40,6 @@ logs/
 coverage*.json
 coverage*.xml
 coverage*.info
+
+node_modules/
+SharedUploads/

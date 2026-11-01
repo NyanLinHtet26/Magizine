@@ -108,7 +108,7 @@ public sealed class LocalFileStorageService : IFileStorageService
 
         var requestPrefix = _options.RequestPath.TrimEnd('/');
         var relativeUrl = $"{requestPrefix}/{normalizedFolder}/{fileName}";
-        return Result<string>.Success(relativeUrl);
+        return Result<string>.Success(data: relativeUrl);
     }
 
     public Task DeletePhotoAsync(string? photoUrl, CancellationToken ct = default)

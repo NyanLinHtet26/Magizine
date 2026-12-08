@@ -1,6 +1,7 @@
 using Magizine.DataBase;
 using Magizine.DataBase.Models;
 using Magizine.Shared.Enums;
+using Magizine.Shared.JsonResources;
 using Magizine.Shared.Models;
 using Magizine.Shared.Models.Article;
 using Magizine.Shared.Models.Paging;
@@ -66,6 +67,10 @@ public sealed class ArticleService
 
             return Result<PagedResult<RequestArticleResModel>>.Success(paged);
         }
+        catch (UnauthorizedAccessException)
+        {
+            throw;
+        }
         catch (Exception ex)
         {
             return Result<PagedResult<RequestArticleResModel>>.Error(ex, "ME#999", e => _logger.LogError(e, "Error retrieving author articles via Dapper"));
@@ -87,7 +92,7 @@ public sealed class ArticleService
 
             if (requestArticle == null)
             {
-                return Result<RequestArticleResModel>.Error("Article not found or access denied.");
+                return Result<RequestArticleResModel>.Error(JsonResource.NotExist, "Article not found or access denied.");
             }
 
             requestArticle.Photos = await _dapperService.GetListAsync<ArticlePhotoResModel>(
@@ -95,6 +100,10 @@ public sealed class ArticleService
                 new { p_request_id = requestArticle.RequestArticleId });
 
             return Result<RequestArticleResModel>.Success(requestArticle);
+        }
+        catch (UnauthorizedAccessException)
+        {
+            throw;
         }
         catch (Exception ex)
         {
@@ -110,16 +119,16 @@ public sealed class ArticleService
             var normalizedStatus = NormalizeAuthorInputStatus(req.Status);
             if (normalizedStatus is null)
             {
-                return Result<RequestArticleResModel>.Error("Status must be either 'Draft' or 'Submitted'.");
+                return Result<RequestArticleResModel>.Error(JsonResource.Validation, "Status must be either 'Draft' or 'Submitted'.");
             }
 
             var isCategoryValid = await _db.TblArticleCategories.AnyAsync(c => c.ArticleCategoryId == req.ArticleCategoryId && !c.IsDeleted, ct);
             if (!isCategoryValid)
-                return Result<RequestArticleResModel>.Error("Selected Category does not exist.");
+                return Result<RequestArticleResModel>.Error(JsonResource.Validation, "Selected Category does not exist.");
 
             if (req.GalleryItems is { Count: > MaxGalleryPhotosPerRequest })
             {
-                return Result<RequestArticleResModel>.Error($"Maximum {MaxGalleryPhotosPerRequest} gallery photos are allowed per request.");
+                return Result<RequestArticleResModel>.Error(JsonResource.Validation, $"Maximum {MaxGalleryPhotosPerRequest} gallery photos are allowed per request.");
             }
 
             var coverPhotoUrl = req.PhotoUrl;
@@ -210,7 +219,15 @@ public sealed class ArticleService
             {
                 await _fileStorage.DeletePhotosAsync(newlySavedFiles, CancellationToken.None);
             }
-            return Result<RequestArticleResModel>.Error("An article with this slug already exists.");
+            return Result<RequestArticleResModel>.Error(JsonResource.Validation, "An article with this slug already exists.");
+        }
+        catch (UnauthorizedAccessException)
+        {
+            if (newlySavedFiles.Count > 0)
+            {
+                await _fileStorage.DeletePhotosAsync(newlySavedFiles, CancellationToken.None);
+            }
+            throw;
         }
         catch (Exception ex)
         {
@@ -232,13 +249,13 @@ public sealed class ArticleService
 
             if (requestArticle == null)
             {
-                return Result<RequestArticleResModel>.Error("Article not found or you do not have permission to edit it.");
+                return Result<RequestArticleResModel>.Error(JsonResource.NotExist, "Article not found or you do not have permission to edit it.");
             }
 
             // LOCK CHECK: Once Approved by Admin, the article is published in Tbl_Article and locked.
             if (requestArticle.Status == EnumRequestArticleStatus.Approved.ToDbString())
             {
-                return Result<RequestArticleResModel>.Error("This article has already been approved and published, so it is locked and cannot be edited.");
+                return Result<RequestArticleResModel>.Error(JsonResource.Forbidden, "This article has already been approved and published, so it is locked and cannot be edited.");
             }
 
             string? targetStatus = null;
@@ -247,19 +264,19 @@ public sealed class ArticleService
                 targetStatus = NormalizeAuthorInputStatus(req.Status);
                 if (targetStatus is null)
                 {
-                    return Result<RequestArticleResModel>.Error("Status must be either 'Draft' or 'Submitted'.");
+                    return Result<RequestArticleResModel>.Error(JsonResource.Validation, "Status must be either 'Draft' or 'Submitted'.");
                 }
             }
 
             if (requestArticle.ArticleCategoryId != req.ArticleCategoryId)
             {
                 var isCategoryValid = await _db.TblArticleCategories.AnyAsync(c => c.ArticleCategoryId == req.ArticleCategoryId && !c.IsDeleted, ct);
-                if (!isCategoryValid) return Result<RequestArticleResModel>.Error("Selected Category does not exist.");
+                if (!isCategoryValid) return Result<RequestArticleResModel>.Error(JsonResource.Validation, "Selected Category does not exist.");
             }
 
             if (req.NewGalleryItems is { Count: > MaxGalleryPhotosPerRequest })
             {
-                return Result<RequestArticleResModel>.Error($"Maximum {MaxGalleryPhotosPerRequest} gallery photos are allowed per request.");
+                return Result<RequestArticleResModel>.Error(JsonResource.Validation, $"Maximum {MaxGalleryPhotosPerRequest} gallery photos are allowed per request.");
             }
 
             var now = DateTimeOffset.UtcNow;
@@ -353,6 +370,14 @@ public sealed class ArticleService
 
             return await GetMyArticleByIdAsync(new RequestArticleDetailReqModel { RequestArticleId = requestArticle.RequestArticleId }, ct);
         }
+        catch (UnauthorizedAccessException)
+        {
+            if (newlySavedFiles.Count > 0)
+            {
+                await _fileStorage.DeletePhotosAsync(newlySavedFiles, CancellationToken.None);
+            }
+            throw;
+        }
         catch (Exception ex)
         {
             if (newlySavedFiles.Count > 0)
@@ -372,12 +397,12 @@ public sealed class ArticleService
 
             if (requestArticle == null)
             {
-                return Result<string>.Error("Article not found or you do not have permission.");
+                return Result<string>.Error(JsonResource.NotExist, "Article not found or you do not have permission.");
             }
 
             if (requestArticle.Status == EnumRequestArticleStatus.Approved.ToDbString())
             {
-                return Result<string>.Error("This article has already been approved and published, so it is locked.");
+                return Result<string>.Error(JsonResource.Forbidden, "This article has already been approved and published, so it is locked.");
             }
 
             var now = DateTimeOffset.UtcNow;
@@ -387,6 +412,10 @@ public sealed class ArticleService
 
             await _db.SaveChangesAsync(ct);
             return Result<string>.Success("Article successfully submitted for Admin review.");
+        }
+        catch (UnauthorizedAccessException)
+        {
+            throw;
         }
         catch (Exception ex)
         {
@@ -403,12 +432,12 @@ public sealed class ArticleService
 
             if (requestArticle == null)
             {
-                return Result<string>.Error("Article not found or you do not have permission.");
+                return Result<string>.Error(JsonResource.NotExist, "Article not found or you do not have permission.");
             }
 
             if (requestArticle.Status == EnumRequestArticleStatus.Approved.ToDbString())
             {
-                return Result<string>.Error("This article has already been approved and published, so it is locked and cannot be deleted.");
+                return Result<string>.Error(JsonResource.Forbidden, "This article has already been approved and published, so it is locked and cannot be deleted.");
             }
 
             var now = DateTimeOffset.UtcNow;
@@ -429,6 +458,10 @@ public sealed class ArticleService
 
             await _db.SaveChangesAsync(ct);
             return Result<string>.Success("Article deleted successfully.");
+        }
+        catch (UnauthorizedAccessException)
+        {
+            throw;
         }
         catch (Exception ex)
         {

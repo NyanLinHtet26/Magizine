@@ -1,6 +1,7 @@
 using Magizine.DataBase;
 using Magizine.DataBase.Models;
 using Magizine.DataBase.Paging;
+using Magizine.Shared.JsonResources;
 using Magizine.Shared.Models;
 using Magizine.Shared.Models.Author;
 using Magizine.Shared.Models.Paging;
@@ -76,7 +77,7 @@ public sealed class AuthorService
 
             if (author == null)
             {
-                return Result<AuthorResModel>.Error("Author not found.");
+                return Result<AuthorResModel>.Error(JsonResource.NotExist, "Author not found.");
             }
 
             return Result<AuthorResModel>.Success(author);
@@ -94,7 +95,7 @@ public sealed class AuthorService
             var isEmailTaken = await _db.TblAuthors.AnyAsync(a => a.Email.ToLower() == req.Email.ToLower() && !a.IsDeleted, ct);
             if (isEmailTaken)
             {
-                return Result<AuthorResModel>.Error("Email is already in use.");
+                return Result<AuthorResModel>.Error(JsonResource.Validation, "Email is already in use.");
             }
 
             var slug = Slugify($"{req.FirstName} {req.LastName}");
@@ -130,7 +131,7 @@ public sealed class AuthorService
         }
         catch (DbUpdateException ex) when (IsUniqueViolation(ex))
         {
-            return Result<AuthorResModel>.Error("An author with this email or slug already exists.");
+            return Result<AuthorResModel>.Error(JsonResource.Validation, "An author with this email or slug already exists.");
         }
         catch (Exception ex)
         {
@@ -147,7 +148,7 @@ public sealed class AuthorService
 
             if (author == null)
             {
-                return Result<AuthorResModel>.Error("Author not found.");
+                return Result<AuthorResModel>.Error(JsonResource.NotExist, "Author not found.");
             }
 
             if (author.Email.ToLower() != req.Email.ToLower())
@@ -155,7 +156,7 @@ public sealed class AuthorService
                 var isEmailTaken = await _db.TblAuthors.AnyAsync(a => a.Email.ToLower() == req.Email.ToLower() && !a.IsDeleted, ct);
                 if (isEmailTaken)
                 {
-                    return Result<AuthorResModel>.Error("Email is already in use.");
+                    return Result<AuthorResModel>.Error(JsonResource.Validation, "Email is already in use.");
                 }
             }
 
@@ -176,7 +177,7 @@ public sealed class AuthorService
         }
         catch (DbUpdateException ex) when (IsUniqueViolation(ex))
         {
-            return Result<AuthorResModel>.Error("Email or Slug unique constraint violation.");
+            return Result<AuthorResModel>.Error(JsonResource.Validation, "Email or Slug unique constraint violation.");
         }
         catch (Exception ex)
         {
@@ -193,7 +194,7 @@ public sealed class AuthorService
 
             if (author == null)
             {
-                return Result<string>.Error("Author not found.");
+                return Result<string>.Error(JsonResource.NotExist, "Author not found.");
             }
 
             author.IsApproved = req.IsApproved;
@@ -218,7 +219,7 @@ public sealed class AuthorService
 
             if (author == null)
             {
-                return Result<string>.Error("Author not found.");
+                return Result<string>.Error(JsonResource.NotExist, "Author not found.");
             }
 
             author.IsDeleted = true;

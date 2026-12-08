@@ -1,6 +1,7 @@
 using System.Security.Claims;
 using Magizine.DataBase;
 using Magizine.DataBase.Models;
+using Magizine.Shared.JsonResources;
 using Magizine.Shared.Models.ArticleCategory;
 using Magizine.Shared.Security;
 using MagizineAdmin.Api.Features.ArticleCategory;
@@ -81,7 +82,8 @@ public class ArticleCategoryServiceTests : IDisposable
         var result = await serviceWithMockDb.CreateArticleCategory(req);
 
         Assert.False(result.IsSuccess);
-        Assert.Equal("A category with this slug already exists.", result.RespCode);
+        Assert.Equal(JsonResource.Validation, result.RespCode);
+        Assert.Equal("A category with this slug already exists.", result.RespDesp);
     }
 
     [Fact]
@@ -135,6 +137,7 @@ public class ArticleCategoryServiceTests : IDisposable
         var result = await _service.GetArticleCategoryById(req);
 
         Assert.False(result.IsSuccess);
-        Assert.Equal("Category not found.", result.RespCode);
+        Assert.Equal(JsonResource.NotExist, result.RespCode);
+        Assert.Equal("Category not found.", result.RespDesp);
     }
 }

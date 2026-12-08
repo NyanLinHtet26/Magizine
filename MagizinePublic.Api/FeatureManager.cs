@@ -110,11 +110,6 @@ public static class FeatureManager
 
         builder.Services.AddSingleton(Options.Create(jwtOptions));
 
-        using var startupLoggerFactory = LoggerFactory.Create(logging => logging
-            .AddConfiguration(builder.Configuration.GetSection("Logging"))
-            .AddConsole());
-        var logger = startupLoggerFactory.CreateLogger($"{appName}.Authentication");
-
         builder.Services
             .AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
             .AddJwtBearer(options =>
@@ -153,7 +148,10 @@ public static class FeatureManager
                     {
                         if (context.AuthenticateFailure is { } failure)
                         {
-                            logger.LogWarning(
+                            var authLogger = context.HttpContext.RequestServices
+                                .GetRequiredService<ILoggerFactory>()
+                                .CreateLogger($"{appName}.Authentication");
+                            authLogger.LogWarning(
                                 failure,
                                 "Bearer token rejected on {Method} {Path}",
                                 context.HttpContext.Request.Method,

@@ -1,4 +1,5 @@
 using Magizine.DataBase;
+using Magizine.Shared.JsonResources;
 using Magizine.Shared.Models;
 using Magizine.Shared.Models.ArticleCategory;
 using Magizine.Shared.Services;
@@ -56,7 +57,7 @@ public class ArticleCategoryService
 
             if (category == null)
             {
-                return Result<ArticleCategoryResModel>.Error("Category not found.");
+                return Result<ArticleCategoryResModel>.Error(JsonResource.NotExist, "Category not found.");
             }
 
             return Result<ArticleCategoryResModel>.Success(category);

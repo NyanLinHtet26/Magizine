@@ -1,5 +1,6 @@
 using Magizine.DataBase;
 using Magizine.DataBase.Paging;
+using Magizine.Shared.JsonResources;
 using Magizine.Shared.Models;
 using Magizine.Shared.Models.Article;
 using Magizine.Shared.Models.Paging;
@@ -106,7 +107,7 @@ public sealed class ArticleService
             // Ensure it's actually published (in case fn_get_article_by_slug doesn't filter status)
             if (article == null || article.Status != "Published")
             {
-                return Result<ArticleResModel>.Error("Article not found.");
+                return Result<ArticleResModel>.Error(JsonResource.NotExist, "Article not found.");
             }
 
             article.Photos = await _dapperService.GetListAsync<ArticlePhotoResModel>(

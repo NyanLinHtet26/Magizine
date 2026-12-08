@@ -1,6 +1,7 @@
 using Magizine.DataBase;
 using Magizine.DataBase.Models;
 using Magizine.DataBase.Paging;
+using Magizine.Shared.JsonResources;
 using Magizine.Shared.Models;
 using Magizine.Shared.Models.Article;
 using Magizine.Shared.Models.Paging;
@@ -81,7 +82,7 @@ public sealed class ArticleService
 
             if (article == null)
             {
-                return Result<ArticleResModel>.Error("Article not found.");
+                return Result<ArticleResModel>.Error(JsonResource.NotExist, "Article not found.");
             }
 
             article.Photos = await _dapperService.GetListAsync<ArticlePhotoResModel>(
@@ -103,15 +104,15 @@ public sealed class ArticleService
         {
             var isCategoryValid = await _db.TblArticleCategories.AnyAsync(c => c.ArticleCategoryId == req.ArticleCategoryId && !c.IsDeleted, ct);
             if (!isCategoryValid)
-                return Result<ArticleResModel>.Error("Selected Category does not exist.");
+                return Result<ArticleResModel>.Error(JsonResource.Validation, "Selected Category does not exist.");
 
             var isAuthorValid = await _db.TblAuthors.AnyAsync(a => a.AuthorId == req.AuthorId && !a.IsDeleted, ct);
             if (!isAuthorValid)
-                return Result<ArticleResModel>.Error("Selected Author does not exist.");
+                return Result<ArticleResModel>.Error(JsonResource.Validation, "Selected Author does not exist.");
 
             if (req.GalleryItems is { Count: > MaxGalleryPhotosPerRequest })
             {
-                return Result<ArticleResModel>.Error($"Maximum {MaxGalleryPhotosPerRequest} gallery photos are allowed per request.");
+                return Result<ArticleResModel>.Error(JsonResource.Validation, $"Maximum {MaxGalleryPhotosPerRequest} gallery photos are allowed per request.");
             }
 
             // 1. Save CoverPhoto if uploaded
@@ -201,7 +202,7 @@ public sealed class ArticleService
             {
                 await _fileStorage.DeletePhotosAsync(newlySavedFiles, CancellationToken.None);
             }
-            return Result<ArticleResModel>.Error("An article with this slug already exists.");
+            return Result<ArticleResModel>.Error(JsonResource.Validation, "An article with this slug already exists.");
         }
         catch (Exception ex)
         {
@@ -223,24 +224,24 @@ public sealed class ArticleService
 
             if (article == null)
             {
-                return Result<ArticleResModel>.Error("Article not found.");
+                return Result<ArticleResModel>.Error(JsonResource.NotExist, "Article not found.");
             }
 
             if (article.ArticleCategoryId != req.ArticleCategoryId)
             {
                 var isCategoryValid = await _db.TblArticleCategories.AnyAsync(c => c.ArticleCategoryId == req.ArticleCategoryId && !c.IsDeleted, ct);
-                if (!isCategoryValid) return Result<ArticleResModel>.Error("Selected Category does not exist.");
+                if (!isCategoryValid) return Result<ArticleResModel>.Error(JsonResource.Validation, "Selected Category does not exist.");
             }
 
             if (article.AuthorId != req.AuthorId)
             {
                 var isAuthorValid = await _db.TblAuthors.AnyAsync(a => a.AuthorId == req.AuthorId && !a.IsDeleted, ct);
-                if (!isAuthorValid) return Result<ArticleResModel>.Error("Selected Author does not exist.");
+                if (!isAuthorValid) return Result<ArticleResModel>.Error(JsonResource.Validation, "Selected Author does not exist.");
             }
 
             if (req.NewGalleryItems is { Count: > MaxGalleryPhotosPerRequest })
             {
-                return Result<ArticleResModel>.Error($"Maximum {MaxGalleryPhotosPerRequest} gallery photos are allowed per request.");
+                return Result<ArticleResModel>.Error(JsonResource.Validation, $"Maximum {MaxGalleryPhotosPerRequest} gallery photos are allowed per request.");
             }
 
             var now = DateTimeOffset.UtcNow;
@@ -337,7 +338,7 @@ public sealed class ArticleService
 
             if (article == null)
             {
-                return Result<string>.Error("Article not found.");
+                return Result<string>.Error(JsonResource.NotExist, "Article not found.");
             }
 
             if (req.Status == "Published" && article.Status != "Published")
@@ -372,7 +373,7 @@ public sealed class ArticleService
 
             if (article == null)
             {
-                return Result<string>.Error("Article not found.");
+                return Result<string>.Error(JsonResource.NotExist, "Article not found.");
             }
 
             var now = DateTimeOffset.UtcNow;

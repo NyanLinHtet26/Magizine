@@ -1,6 +1,7 @@
 using Magizine.DataBase;
 using Magizine.DataBase.Models;
 using Magizine.Shared.Enums;
+using Magizine.Shared.JsonResources;
 using Magizine.Shared.Models;
 using Magizine.Shared.Models.Article;
 using Magizine.Shared.Models.Paging;
@@ -89,7 +90,7 @@ public sealed class RequestArticleService
 
             if (requestArticle == null)
             {
-                return Result<RequestArticleResModel>.Error("Request Article not found.");
+                return Result<RequestArticleResModel>.Error(JsonResource.NotExist, "Request Article not found.");
             }
 
             requestArticle.Photos = await _dapperService.GetListAsync<ArticlePhotoResModel>(
@@ -111,7 +112,7 @@ public sealed class RequestArticleService
             var normalizedDecision = NormalizeAdminDecision(req.Status);
             if (normalizedDecision is null)
             {
-                return Result<RequestArticleResModel>.Error("Review Status must be either 'Approved' or 'Rejected'.");
+                return Result<RequestArticleResModel>.Error(JsonResource.Validation, "Review Status must be either 'Approved' or 'Rejected'.");
             }
 
             var request = await _db.TblRequestArticles
@@ -119,17 +120,17 @@ public sealed class RequestArticleService
 
             if (request == null || request.Status == EnumRequestArticleStatus.Draft.ToDbString())
             {
-                return Result<RequestArticleResModel>.Error("Request Article not found.");
+                return Result<RequestArticleResModel>.Error(JsonResource.NotExist, "Request Article not found.");
             }
 
             if (request.Status == EnumRequestArticleStatus.Approved.ToDbString())
             {
-                return Result<RequestArticleResModel>.Error("This Request Article has already been approved and published.");
+                return Result<RequestArticleResModel>.Error(JsonResource.Validation, "This Request Article has already been approved and published.");
             }
 
             if (request.Status != EnumRequestArticleStatus.Submitted.ToDbString())
             {
-                return Result<RequestArticleResModel>.Error($"Only articles in 'Submitted' status can be reviewed (current status: '{request.Status}').");
+                return Result<RequestArticleResModel>.Error(JsonResource.Validation, $"Only articles in 'Submitted' status can be reviewed (current status: '{request.Status}').");
             }
 
             var now = DateTimeOffset.UtcNow;

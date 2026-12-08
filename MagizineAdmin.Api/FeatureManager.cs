@@ -122,13 +122,6 @@ public static class FeatureManager
 
         builder.Services.AddSingleton(Options.Create(jwtOptions));
 
-        // The host does not exist yet, so the challenge handler needs its own logger. It is only
-        // used for rejected-token warnings, which is worth one throwaway factory at startup.
-        using var startupLoggerFactory = LoggerFactory.Create(logging => logging
-            .AddConfiguration(builder.Configuration.GetSection("Logging"))
-            .AddConsole());
-        var logger = startupLoggerFactory.CreateLogger($"{appName}.Authentication");
-
         builder.Services
             .AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
             .AddJwtBearer(options =>
@@ -176,8 +169,12 @@ public static class FeatureManager
                     {
                         if (context.AuthenticateFailure is { } failure)
                         {
+                            // Resolve from RequestServices so we never log through a disposed startup factory.
+                            var authLogger = context.HttpContext.RequestServices
+                                .GetRequiredService<ILoggerFactory>()
+                                .CreateLogger($"{appName}.Authentication");
                             // The reason matters server-side but must not reach the client.
-                            logger.LogWarning(
+                            authLogger.LogWarning(
                                 failure,
                                 "Bearer token rejected on {Method} {Path}",
                                 context.HttpContext.Request.Method,

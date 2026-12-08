@@ -1,6 +1,7 @@
 using Magizine.DataBase;
 using Magizine.DataBase.Models;
 using Magizine.DataBase.Paging;
+using Magizine.Shared.JsonResources;
 using Magizine.Shared.Models;
 using Magizine.Shared.Models.ArticleCategory;
 using Magizine.Shared.Models.Paging;
@@ -69,7 +70,7 @@ public class ArticleCategoryService
 
             if (category == null)
             {
-                return Result<ArticleCategoryResModel>.Error("Category not found.");
+                return Result<ArticleCategoryResModel>.Error(JsonResource.NotExist, "Category not found.");
             }
 
             return Result<ArticleCategoryResModel>.Success(category);
@@ -92,14 +93,14 @@ public class ArticleCategoryService
                 .AnyAsync(c => c.Name == req.Name || c.Slug == slug, ct);
             if (isDuplicateNameOrSlug)
             {
-                return Result<ArticleCategoryResModel>.Error("A category with the same Name or Slug already exists.");
+                return Result<ArticleCategoryResModel>.Error(JsonResource.Validation, "A category with the same Name or Slug already exists.");
             }
 
             var isDuplicateSortOrder = await _db.TblArticleCategories
                 .AnyAsync(c => c.SortOrder == req.SortOrder, ct);
             if (isDuplicateSortOrder)
             {
-                return Result<ArticleCategoryResModel>.Error("A category with this Sort Order already exists.");
+                return Result<ArticleCategoryResModel>.Error(JsonResource.Validation, "A category with this Sort Order already exists.");
             }
             #endregion
 
@@ -121,7 +122,7 @@ public class ArticleCategoryService
             }
             catch (DbUpdateException ex) when (IsUniqueViolation(ex))
             {
-                return Result<ArticleCategoryResModel>.Error("A category with this slug already exists.");
+                return Result<ArticleCategoryResModel>.Error(JsonResource.Validation, "A category with this slug already exists.");
             }
 
             var result = new ArticleCategoryResModel
@@ -152,7 +153,7 @@ public class ArticleCategoryService
 
             if (category == null)
             {
-                return Result<ArticleCategoryResModel>.Error("Category not found.");
+                return Result<ArticleCategoryResModel>.Error(JsonResource.NotExist, "Category not found.");
             }
 
             var slug = string.IsNullOrWhiteSpace(req.Slug) ? Slugify(req.Name) : req.Slug;
@@ -170,7 +171,7 @@ public class ArticleCategoryService
             }
             catch (DbUpdateException ex) when (IsUniqueViolation(ex))
             {
-                return Result<ArticleCategoryResModel>.Error("A category with this slug already exists.");
+                return Result<ArticleCategoryResModel>.Error(JsonResource.Validation, "A category with this slug already exists.");
             }
 
             var result = new ArticleCategoryResModel
@@ -201,7 +202,7 @@ public class ArticleCategoryService
 
             if (category == null)
             {
-                return Result<string>.Error("Category not found.");
+                return Result<string>.Error(JsonResource.NotExist, "Category not found.");
             }
 
             category.IsDeleted = true;

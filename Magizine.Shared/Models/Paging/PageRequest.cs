@@ -5,7 +5,7 @@ namespace Magizine.Shared.Models.Paging;
 /// </summary>
 /// <remarks>
 /// <para>
-/// Defaults: Page=1, PageSize=20. Maximum PageSize is 100. Both are clamped on
+/// Defaults: Page=1, PageSize=10. Maximum PageSize is 100. Both are clamped on
 /// construction so no caller can bypass the limit by sending absurd values.
 /// </para>
 /// <para>
@@ -19,7 +19,7 @@ public sealed record PageRequest
     public const int DefaultPage = 1;
 
     /// <summary>Default page size.</summary>
-    public const int DefaultPageSize = 20;
+    public const int DefaultPageSize = 10;
 
     /// <summary>Hard ceiling on page size to protect the database and response size.</summary>
     public const int MaxPageSize = 100;

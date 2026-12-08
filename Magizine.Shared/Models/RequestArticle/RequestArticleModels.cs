@@ -109,8 +109,8 @@ public sealed class ReviewRequestArticleReqModel
 
 public sealed class RequestArticleListReqModel
 {
-    public int Page { get; set; } = 1;
-    public int PageSize { get; set; } = 20;
+    public int Page { get; set; } = PageRequest.DefaultPage;
+    public int PageSize { get; set; } = PageRequest.DefaultPageSize;
     public string? SearchKeyword { get; set; } // By Title or SubTitle
     public string? ArticleCategoryId { get; set; }
     public string? AuthorId { get; set; }

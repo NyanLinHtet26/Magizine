@@ -64,8 +64,8 @@ public sealed class ChangeAuthorStatusReqModel
 
 public sealed class AuthorListReqModel
 {
-    public int Page { get; set; } = 1;
-    public int PageSize { get; set; } = 20;
+    public int Page { get; set; } = PageRequest.DefaultPage;
+    public int PageSize { get; set; } = PageRequest.DefaultPageSize;
     public string? SearchKeyword { get; set; } // To search by Name or Email
     public bool? IsApproved { get; set; } // Optional filter
     public bool? IsActive { get; set; } // Optional filter

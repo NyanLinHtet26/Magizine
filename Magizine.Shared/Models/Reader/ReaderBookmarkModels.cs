@@ -1,5 +1,6 @@
 using System.ComponentModel.DataAnnotations;
 using Magizine.Shared.Models.Article;
+using Magizine.Shared.Models.Paging;
 
 namespace Magizine.Shared.Models.Reader;
 
@@ -27,10 +28,10 @@ public sealed class BookmarkCheckResModel
 public sealed class BookmarkListReqModel
 {
     [Range(1, int.MaxValue, ErrorMessage = "Page must be greater than or equal to 1.")]
-    public int Page { get; set; } = 1;
+    public int Page { get; set; } = PageRequest.DefaultPage;
 
-    [Range(1, 100, ErrorMessage = "PageSize must be between 1 and 100.")]
-    public int PageSize { get; set; } = 10;
+    [Range(1, PageRequest.MaxPageSize, ErrorMessage = "PageSize must be between 1 and 100.")]
+    public int PageSize { get; set; } = PageRequest.DefaultPageSize;
 
     [StringLength(100)]
     public string? SearchKeyword { get; set; }

@@ -36,4 +36,18 @@ public sealed class RequestArticleController : ControllerBase
         var result = await _requestArticleService.ReviewRequestArticle(reqModel, ct);
         return Ok(result);
     }
+
+    [HttpPost("Pitches")]
+    public async Task<IActionResult> Pitches(CancellationToken ct)
+    {
+        var result = await _requestArticleService.ListWritingAccountsAsync(ct);
+        return Ok(result);
+    }
+
+    [HttpPost("OpenWriting")]
+    public async Task<IActionResult> OpenWriting([FromBody] OpenWritingReqModel reqModel, CancellationToken ct)
+    {
+        var result = await _requestArticleService.ResolveWritingAsync(reqModel, ct);
+        return Ok(result);
+    }
 }

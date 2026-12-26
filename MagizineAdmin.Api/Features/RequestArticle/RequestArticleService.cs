@@ -17,6 +17,7 @@ public sealed class RequestArticleService
 {
     private readonly MagizineDbContext _db;
     private readonly DapperService _dapperService;
+    private readonly PasswordHasher _passwordHasher;
     private readonly IHttpContextAccessor _httpContextAccessor;
     private readonly ILogger<RequestArticleService> _logger;
 
@@ -26,11 +27,13 @@ public sealed class RequestArticleService
     public RequestArticleService(
         MagizineDbContext db,
         DapperService dapperService,
+        PasswordHasher passwordHasher,
         IHttpContextAccessor httpContextAccessor,
         ILogger<RequestArticleService> logger)
     {
         _db = db;
         _dapperService = dapperService;
+        _passwordHasher = passwordHasher;
         _httpContextAccessor = httpContextAccessor;
         _logger = logger;
     }
@@ -205,6 +208,227 @@ public sealed class RequestArticleService
         {
             return Result<RequestArticleResModel>.Error(ex, "ME#999", e => _logger.LogError(e, "Error reviewing request article"));
         }
+    }
+
+    public async Task<Result<List<WritingAccountResModel>>> ListWritingAccountsAsync(CancellationToken ct = default)
+    {
+        try
+        {
+            var pitches = await _db.TblRequestArticles
+                .AsNoTracking()
+                .Where(pitch => pitch.ReaderId != null)
+                .OrderByDescending(pitch => pitch.CreatedAt)
+                .Select(pitch => new
+                {
+                    pitch.ReaderId,
+                    pitch.RequestArticleId,
+                    pitch.Title,
+                    pitch.Body,
+                    pitch.Status,
+                    pitch.CreatedAt,
+                    CategoryName = pitch.ArticleCategory.Name
+                })
+                .ToListAsync(ct);
+
+            var readerIds = pitches.Select(pitch => pitch.ReaderId!).Distinct().ToList();
+            var readers = await _db.TblReaders
+                .AsNoTracking()
+                .Where(reader => readerIds.Contains(reader.ReaderId))
+                .ToListAsync(ct);
+            var emails = readers.Select(reader => reader.Email.ToLower()).ToList();
+            var openEmails = await _db.TblAuthors
+                .AsNoTracking()
+                .Where(author => emails.Contains(author.Email.ToLower()) && author.IsApproved && author.IsActive)
+                .Select(author => author.Email.ToLower())
+                .ToListAsync(ct);
+            var open = openEmails.ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+            var accounts = readers
+                .Select(reader => new WritingAccountResModel
+                {
+                    ReaderId = reader.ReaderId,
+                    ReaderName = $"{reader.FirstName} {reader.LastName}".Trim(),
+                    Email = reader.Email,
+                    WritingOpen = open.Contains(reader.Email),
+                    Pitches = pitches
+                        .Where(pitch => pitch.ReaderId == reader.ReaderId)
+                        .Select(pitch => new WritingPitchResModel
+                        {
+                            RequestArticleId = pitch.RequestArticleId,
+                            Title = pitch.Title,
+                            Body = pitch.Body,
+                            CategoryName = pitch.CategoryName,
+                            Status = pitch.Status,
+                            CreatedAt = pitch.CreatedAt
+                        })
+                        .ToList()
+                })
+                .OrderByDescending(account => account.Pitches.Max(pitch => pitch.CreatedAt))
+                .ToList();
+
+            return Result<List<WritingAccountResModel>>.Success(accounts);
+        }
+        catch (Exception ex)
+        {
+            return Result<List<WritingAccountResModel>>.Error(
+                ex,
+                "ME#999",
+                e => _logger.LogError(e, "Error listing writing requests"));
+        }
+    }
+
+    public async Task<Result<string>> ResolveWritingAsync(OpenWritingReqModel req, CancellationToken ct = default)
+    {
+        try
+        {
+            var decision = req.Decision?.Trim();
+            var open = string.Equals(decision, "Open", StringComparison.OrdinalIgnoreCase);
+            var decline = string.Equals(decision, "Decline", StringComparison.OrdinalIgnoreCase);
+            if (!open && !decline)
+            {
+                return Result<string>.Error("ME#400", "Choose open writing or decline.");
+            }
+
+            var reader = await _db.TblReaders
+                .FirstOrDefaultAsync(item => item.ReaderId == req.ReaderId && item.IsActive, ct);
+            if (reader is null)
+            {
+                return Result<string>.Error("ME#400", "That magazine account could not be found.");
+            }
+
+            var waiting = await _db.TblRequestArticles
+                .Where(pitch =>
+                    pitch.ReaderId == reader.ReaderId &&
+                    pitch.Status == EnumRequestArticleStatus.Pitched.ToDbString())
+                .ToListAsync(ct);
+
+            if (waiting.Count == 0)
+            {
+                return Result<string>.Error("ME#400", "This account has no pitch waiting.");
+            }
+
+            var now = DateTimeOffset.UtcNow;
+            if (decline)
+            {
+                foreach (var pitch in waiting)
+                {
+                    pitch.Status = EnumRequestArticleStatus.Rejected.ToDbString();
+                    pitch.AdminNotes = "The desk declined this request to write.";
+                    pitch.ReviewedAt = now;
+                    pitch.ReviewedByAdminId = AuthorizedAdminId;
+                    pitch.UpdatedAt = now;
+                }
+
+                await _db.SaveChangesAsync(ct);
+                return Result<string>.Success("The request to write was declined.");
+            }
+
+            var chosen = waiting.FirstOrDefault(pitch => pitch.RequestArticleId == req.RequestArticleId);
+            if (chosen is null)
+            {
+                return Result<string>.Error("ME#400", "Choose one of this account's pitches.");
+            }
+
+            var author = await EnsureWritingAuthorAsync(reader, ct);
+            chosen.AuthorId = author.AuthorId;
+            chosen.Status = EnumRequestArticleStatus.Draft.ToDbString();
+            chosen.Body = PlainPitch(chosen.Body);
+            chosen.UpdatedAt = now;
+
+            foreach (var pitch in waiting)
+            {
+                if (pitch.RequestArticleId == chosen.RequestArticleId)
+                {
+                    continue;
+                }
+
+                pitch.Status = EnumRequestArticleStatus.Kept.ToDbString();
+                pitch.AdminNotes = "Kept with this account. Another pitch was commissioned.";
+                pitch.ReviewedAt = now;
+                pitch.ReviewedByAdminId = AuthorizedAdminId;
+                pitch.UpdatedAt = now;
+            }
+
+            await _db.SaveChangesAsync(ct);
+            return Result<string>.Success("Writing is open. The chosen pitch is their first draft.");
+        }
+        catch (Exception ex)
+        {
+            return Result<string>.Error(ex, "ME#999", e => _logger.LogError(e, "Error opening writing from a pitch"));
+        }
+    }
+
+    private async Task<TblAuthor> EnsureWritingAuthorAsync(TblReader reader, CancellationToken ct)
+    {
+        var email = reader.Email.Trim().ToLowerInvariant();
+        var existing = await _db.TblAuthors.FirstOrDefaultAsync(author => author.Email == email, ct);
+        if (existing is not null)
+        {
+            existing.IsApproved = true;
+            existing.IsActive = true;
+            existing.UpdatedAt = DateTimeOffset.UtcNow;
+            return existing;
+        }
+
+        var slug = Slugify($"{reader.FirstName} {reader.LastName}");
+        var slugTaken = await _db.TblAuthors.AnyAsync(author => author.Slug == slug, ct);
+        if (slugTaken)
+        {
+            slug = $"{slug}-{Guid.NewGuid().ToString()[..5]}";
+        }
+
+        var author = new TblAuthor
+        {
+            AuthorId = Ulid.NewUlid().ToString(),
+            FirstName = reader.FirstName.Trim(),
+            LastName = reader.LastName.Trim(),
+            Email = email,
+            PasswordHash = _passwordHasher.Hash($"Desk-{Guid.NewGuid():N}"),
+            Slug = slug,
+            IsApproved = true,
+            IsActive = true,
+            CreatedAt = DateTimeOffset.UtcNow
+        };
+        _db.TblAuthors.Add(author);
+        return author;
+    }
+
+    private static string PlainPitch(string? body)
+    {
+        if (string.IsNullOrWhiteSpace(body))
+        {
+            return "";
+        }
+
+        var withoutTags = System.Text.RegularExpressions.Regex.Replace(body, "<[^>]+>", " ");
+        var decoded = System.Net.WebUtility.HtmlDecode(withoutTags);
+        return System.Text.RegularExpressions.Regex.Replace(decoded, @"\s+", " ").Trim();
+    }
+
+    private static string Slugify(string input)
+    {
+        var result = new System.Text.StringBuilder(input.Length);
+        var previousWasHyphen = true;
+        foreach (var character in input.ToLowerInvariant())
+        {
+            if (char.IsLetterOrDigit(character))
+            {
+                result.Append(character);
+                previousWasHyphen = false;
+            }
+            else if (!previousWasHyphen)
+            {
+                result.Append('-');
+                previousWasHyphen = true;
+            }
+        }
+
+        while (result.Length > 0 && result[^1] == '-')
+        {
+            result.Remove(result.Length - 1, 1);
+        }
+
+        return result.Length == 0 ? "author" : result.ToString();
     }
 
     private static string? NormalizeAdminDecision(string? status)

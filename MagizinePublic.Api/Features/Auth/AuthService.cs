@@ -139,7 +139,7 @@ public sealed class AuthService
                 RefreshTokenExpiresAt = refreshToken.ExpiresAt,
                 SessionId = accessToken.SessionId,
                 IsGracePeriodHit = false,
-                Reader = MapToProfile(reader)
+                Reader = await MapProfileAsync(reader, ct)
             };
 
             return CreateSuccess(
@@ -210,7 +210,7 @@ public sealed class AuthService
                 RefreshTokenExpiresAt = refreshToken.ExpiresAt,
                 SessionId = accessToken.SessionId,
                 IsGracePeriodHit = false,
-                Reader = MapToProfile(reader)
+                Reader = await MapProfileAsync(reader, ct)
             };
 
             return CreateSuccess(
@@ -290,7 +290,7 @@ public sealed class AuthService
                     RefreshTokenExpiresAt = newRefresh.ExpiresAt,
                     SessionId = newAccess.SessionId,
                     IsGracePeriodHit = false,
-                    Reader = MapToProfile(reader)
+                    Reader = await MapProfileAsync(reader, ct)
                 };
 
                 return CreateSuccess(
@@ -341,7 +341,7 @@ public sealed class AuthService
                     RefreshTokenExpiresAt = graceReader.RefreshTokenExpiresAt.Value,
                     SessionId = graceAccess.SessionId,
                     IsGracePeriodHit = true,
-                    Reader = MapToProfile(graceReader)
+                    Reader = await MapProfileAsync(graceReader, ct)
                 };
 
                 return CreateSuccess(
@@ -434,7 +434,7 @@ public sealed class AuthService
                     "Your reader account is not active.");
             }
 
-            return Result<ReaderProfileResModel>.Success(MapToProfile(reader));
+            return Result<ReaderProfileResModel>.Success(await MapProfileAsync(reader, ct));
         }
         catch (Exception ex)
         {
@@ -500,7 +500,7 @@ public sealed class AuthService
 
             await _db.SaveChangesAsync(ct);
 
-            return CreateSuccess(MapToProfile(reader), "Reader profile updated successfully.");
+            return CreateSuccess(await MapProfileAsync(reader, ct), "Reader profile updated successfully.");
         }
         catch (Exception ex)
         {
@@ -560,20 +560,30 @@ public sealed class AuthService
         }
     }
 
-    private static ReaderProfileResModel MapToProfile(TblReader reader) => new()
+    private async Task<ReaderProfileResModel> MapProfileAsync(TblReader reader, CancellationToken ct)
     {
-        ReaderId = reader.ReaderId,
-        FirstName = reader.FirstName,
-        LastName = reader.LastName,
-        Username = reader.Username,
-        Email = reader.Email,
-        AvatarUrl = reader.AvatarUrl,
-        Bio = reader.Bio,
-        IsActive = reader.IsActive,
-        LastLoginAt = reader.LastLoginAt,
-        CreatedAt = reader.CreatedAt,
-        UpdatedAt = reader.UpdatedAt
-    };
+        var deskOpen = await _db.TblAuthors
+            .AsNoTracking()
+            .AnyAsync(
+                author => author.Email == reader.Email && author.IsApproved && author.IsActive,
+                ct);
+
+        return new ReaderProfileResModel
+        {
+            ReaderId = reader.ReaderId,
+            FirstName = reader.FirstName,
+            LastName = reader.LastName,
+            Username = reader.Username,
+            Email = reader.Email,
+            AvatarUrl = reader.AvatarUrl,
+            Bio = reader.Bio,
+            IsActive = reader.IsActive,
+            AuthorDeskOpen = deskOpen,
+            LastLoginAt = reader.LastLoginAt,
+            CreatedAt = reader.CreatedAt,
+            UpdatedAt = reader.UpdatedAt
+        };
+    }
 
     private static string GenerateBaseUsername(string firstName, string lastName)
     {

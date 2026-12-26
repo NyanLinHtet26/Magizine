@@ -34,5 +34,18 @@ public class MagizineDbContext : AppDbContext
         modelBuilder.Entity<TblNotification>().HasQueryFilter(e => !e.IsDeleted);
         modelBuilder.Entity<TblAd>().HasQueryFilter(e => !e.IsDeleted);
         modelBuilder.Entity<TblReader>().HasQueryFilter(e => !e.IsDeleted);
+
+        modelBuilder.Entity<TblRequestArticle>(entity =>
+        {
+            entity.Property(e => e.ReaderId)
+                .HasMaxLength(26)
+                .IsUnicode(false);
+            entity.HasIndex(e => e.ReaderId, "IX_Tbl_RequestArticle_ReaderId");
+            entity.HasOne(e => e.Reader)
+                .WithMany(reader => reader.TblReaderPitches)
+                .HasForeignKey(e => e.ReaderId)
+                .OnDelete(DeleteBehavior.ClientSetNull)
+                .HasConstraintName("FK_RequestArticle_Reader");
+        });
     }
 }

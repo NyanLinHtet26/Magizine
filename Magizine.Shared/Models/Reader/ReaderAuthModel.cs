@@ -68,6 +68,12 @@ public sealed class ReaderProfileResModel
     public string? AvatarUrl { get; set; }
     public string? Bio { get; set; }
     public bool IsActive { get; set; }
+
+    /// <summary>
+    /// True when this magazine account has an approved, active writing profile.
+    /// The person keeps this sign-in; the desk opens and closes with the flag.
+    /// </summary>
+    public bool AuthorDeskOpen { get; set; }
     public DateTimeOffset? LastLoginAt { get; set; }
     public DateTimeOffset CreatedAt { get; set; }
     public DateTimeOffset? UpdatedAt { get; set; }

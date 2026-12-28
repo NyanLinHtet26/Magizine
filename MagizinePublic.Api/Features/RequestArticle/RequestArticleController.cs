@@ -4,7 +4,7 @@ using Microsoft.AspNetCore.Mvc;
 
 namespace MagizinePublic.Api.Features.RequestArticle;
 
-[AllowAnonymous]
+[Authorize]
 [ApiController]
 [Route("api/public/requestarticle")]
 public sealed class RequestArticleController : ControllerBase
@@ -20,6 +20,13 @@ public sealed class RequestArticleController : ControllerBase
     public async Task<ActionResult<Result<string>>> Submit([FromBody] SubmitPitchReqModel reqModel, CancellationToken ct)
     {
         var result = await _requestArticleService.SubmitPitchAsync(reqModel, ct);
+        return Ok(result);
+    }
+
+    [HttpGet("mine")]
+    public async Task<ActionResult<Result<List<MyPitchResModel>>>> Mine(CancellationToken ct)
+    {
+        var result = await _requestArticleService.ListMineAsync(ct);
         return Ok(result);
     }
 }

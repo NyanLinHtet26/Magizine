@@ -22,5 +22,11 @@ public enum EnumRequestArticleStatus
     Approved,
 
     /// <summary>Declined by Admin. <c>AdminNotes</c> explains why.</summary>
-    Rejected
+    Rejected,
+
+    /// <summary>A reader's story idea, waiting for the desk to open writing. Not a manuscript.</summary>
+    Pitched,
+
+    /// <summary>Another pitch from the same account was commissioned. Kept for the record.</summary>
+    Kept
 }

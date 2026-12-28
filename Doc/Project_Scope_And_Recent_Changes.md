@@ -233,7 +233,7 @@ Photo limits: `.jpg/.jpeg/.png/.webp` only · 5 MB per photo · max 10 gallery p
    dotnet user-secrets set "Jwt:Key" "<32+ char key>" --project MagizineAdmin.Api
    # same for MagizineAuthor.Api (Jwt:Key) and MagizinePublic.Api (connection string only)
    ```
-   `appsettings.json` already carries `Jwt:Issuer`/`Jwt:Audience`/`AccessTokenExpiryMinutes` (120).
+   `appsettings.json` already carries `Jwt:Issuer`/`Jwt:Audience`/`AccessTokenExpiryMinutes` (30).
 3. **Build & run**:
    ```bash
    ./skill.sh build

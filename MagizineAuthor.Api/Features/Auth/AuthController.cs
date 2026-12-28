@@ -15,10 +15,12 @@ public sealed class AuthController : ControllerBase
 {
     private const string RefreshCookiePath = "/api/author/auth";
     private readonly AuthService _authService;
+    private readonly IWebHostEnvironment _environment;
 
-    public AuthController(AuthService authService)
+    public AuthController(AuthService authService, IWebHostEnvironment environment)
     {
         _authService = authService;
+        _environment = environment;
     }
 
     [AllowAnonymous]
@@ -40,8 +42,6 @@ public sealed class AuthController : ControllerBase
         }
 
         WriteAuthCookies(
-            result.Data.Response.AccessToken,
-            result.Data.Response.ExpiresAt,
             result.Data.RawRefreshToken,
             result.Data.Response.RefreshTokenExpiresAt);
 
@@ -67,13 +67,10 @@ public sealed class AuthController : ControllerBase
         var result = await _authService.RefreshTokenAsync(rawRefreshToken, ct);
         if (!result.IsSuccess || result.Data is null)
         {
-            ClearAuthCookies();
             return Ok(Result<AuthorLoginResModel>.Error(result.RespCode, result.RespDesp));
         }
 
         WriteAuthCookies(
-            result.Data.Response.AccessToken,
-            result.Data.Response.ExpiresAt,
             result.Data.RawRefreshToken,
             result.Data.Response.RefreshTokenExpiresAt);
 
@@ -128,25 +125,10 @@ public sealed class AuthController : ControllerBase
     }
 
     private void WriteAuthCookies(
-        string accessToken,
-        DateTimeOffset accessExpiresAt,
         string? rawRefreshToken,
         DateTimeOffset refreshExpiresAt)
     {
-        var isSecure = Request.IsHttps;
-
-        Response.Cookies.Append(
-            MagizineClaims.AuthorAccessTokenCookie,
-            accessToken,
-            new CookieOptions
-            {
-                HttpOnly = true,
-                Secure = isSecure,
-                SameSite = SameSiteMode.Lax,
-                Path = "/",
-                Expires = accessExpiresAt,
-                IsEssential = true
-            });
+        var isSecure = !_environment.IsDevelopment() || Request.IsHttps;
 
         // Only write a new refresh cookie on initial Login or Standard Rotation.
         // On a 30s Grace Period Hit, rawRefreshToken is null so the browser's already-rotated cookie stays intact.
@@ -169,7 +151,7 @@ public sealed class AuthController : ControllerBase
 
     private void ClearAuthCookies()
     {
-        var isSecure = Request.IsHttps;
+        var isSecure = !_environment.IsDevelopment() || Request.IsHttps;
 
         Response.Cookies.Delete(
             MagizineClaims.AuthorAccessTokenCookie,

@@ -53,6 +53,7 @@ CREATE TABLE dbo.Tbl_Admin (
     Email                         NVARCHAR(100) NOT NULL,
     PasswordHash                  NVARCHAR(255) NOT NULL,
     Role                          NVARCHAR(30) NOT NULL CONSTRAINT DF_Admin_Role DEFAULT N'Editor',
+    ActiveSessionId               VARCHAR(26) NULL,
     RefreshTokenHash              NVARCHAR(128) NULL,
     RefreshTokenExpiresAt         DATETIMEOFFSET NULL,
     PreviousRefreshTokenHash      NVARCHAR(128) NULL,
@@ -78,6 +79,7 @@ GO
 -- ----------------------------------------------------------------------------
 CREATE TABLE dbo.Tbl_Author (
     AuthorId                      VARCHAR(26) NOT NULL PRIMARY KEY,
+    ReaderId                      VARCHAR(26) NULL,
     FirstName                     NVARCHAR(50) NOT NULL,
     LastName                      NVARCHAR(50) NOT NULL,
     Email                         NVARCHAR(100) NOT NULL,
@@ -362,6 +364,9 @@ CREATE UNIQUE NONCLUSTERED INDEX UX_Tbl_Reader_Username_NotDeleted     ON dbo.Tb
 CREATE UNIQUE NONCLUSTERED INDEX UX_Tbl_Reader_Email_NotDeleted        ON dbo.Tbl_Reader(Email)                    WHERE IsDeleted = 0;
 CREATE NONCLUSTERED INDEX        IX_Tbl_Reader_RefreshTokenHash         ON dbo.Tbl_Reader(RefreshTokenHash)         WHERE RefreshTokenHash IS NOT NULL AND IsDeleted = 0;
 CREATE NONCLUSTERED INDEX        IX_Tbl_Reader_PreviousRefreshTokenHash ON dbo.Tbl_Reader(PreviousRefreshTokenHash) WHERE PreviousRefreshTokenHash IS NOT NULL AND IsDeleted = 0;
+ALTER TABLE dbo.Tbl_Author
+    ADD CONSTRAINT FK_Author_Reader FOREIGN KEY (ReaderId) REFERENCES dbo.Tbl_Reader(ReaderId);
+CREATE UNIQUE NONCLUSTERED INDEX UX_Tbl_Author_ReaderId ON dbo.Tbl_Author(ReaderId) WHERE ReaderId IS NOT NULL;
 GO
 
 -- ----------------------------------------------------------------------------

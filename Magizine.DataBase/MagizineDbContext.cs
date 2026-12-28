@@ -34,5 +34,35 @@ public class MagizineDbContext : AppDbContext
         modelBuilder.Entity<TblNotification>().HasQueryFilter(e => !e.IsDeleted);
         modelBuilder.Entity<TblAd>().HasQueryFilter(e => !e.IsDeleted);
         modelBuilder.Entity<TblReader>().HasQueryFilter(e => !e.IsDeleted);
+
+        // A refresh or revocation may only update the session it originally read.
+        modelBuilder.Entity<TblAdmin>().Property(e => e.RefreshTokenHash).IsConcurrencyToken();
+        modelBuilder.Entity<TblReader>().Property(e => e.RefreshTokenHash).IsConcurrencyToken();
+        modelBuilder.Entity<TblAuthor>().Property(e => e.RefreshTokenHash).IsConcurrencyToken();
+
+        modelBuilder.Entity<TblAdmin>().Property(e => e.ActiveSessionId)
+            .HasMaxLength(26).IsUnicode(false);
+
+        modelBuilder.Entity<TblAuthor>(entity =>
+        {
+            entity.Property(e => e.ReaderId).HasMaxLength(26).IsUnicode(false);
+            entity.HasIndex(e => e.ReaderId, "UX_Tbl_Author_ReaderId")
+                .IsUnique().HasFilter("[ReaderId] IS NOT NULL");
+            entity.HasOne<TblReader>().WithOne().HasForeignKey<TblAuthor>(e => e.ReaderId)
+                .OnDelete(DeleteBehavior.NoAction).HasConstraintName("FK_Author_Reader");
+        });
+
+        modelBuilder.Entity<TblRequestArticle>(entity =>
+        {
+            entity.Property(e => e.ReaderId)
+                .HasMaxLength(26)
+                .IsUnicode(false);
+            entity.HasIndex(e => e.ReaderId, "IX_Tbl_RequestArticle_ReaderId");
+            entity.HasOne(e => e.Reader)
+                .WithMany(reader => reader.TblReaderPitches)
+                .HasForeignKey(e => e.ReaderId)
+                .OnDelete(DeleteBehavior.ClientSetNull)
+                .HasConstraintName("FK_RequestArticle_Reader");
+        });
     }
 }

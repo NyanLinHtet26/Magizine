@@ -139,7 +139,7 @@ public sealed class AuthService
                 RefreshTokenExpiresAt = refreshToken.ExpiresAt,
                 SessionId = accessToken.SessionId,
                 IsGracePeriodHit = false,
-                Reader = MapToProfile(reader)
+                Reader = await MapProfileAsync(reader, ct)
             };
 
             return CreateSuccess(
@@ -210,7 +210,7 @@ public sealed class AuthService
                 RefreshTokenExpiresAt = refreshToken.ExpiresAt,
                 SessionId = accessToken.SessionId,
                 IsGracePeriodHit = false,
-                Reader = MapToProfile(reader)
+                Reader = await MapProfileAsync(reader, ct)
             };
 
             return CreateSuccess(
@@ -226,7 +226,10 @@ public sealed class AuthService
         }
     }
 
-    public async Task<Result<ReaderAuthTokenBundle>> RefreshTokenAsync(string? rawRefreshToken, CancellationToken ct = default)
+    public Task<Result<ReaderAuthTokenBundle>> RefreshTokenAsync(string? rawRefreshToken, CancellationToken ct = default) =>
+        RefreshTokenAsync(rawRefreshToken, ct, retriesLeft: 2);
+
+    private async Task<Result<ReaderAuthTokenBundle>> RefreshTokenAsync(string? rawRefreshToken, CancellationToken ct, int retriesLeft)
     {
         try
         {
@@ -290,7 +293,7 @@ public sealed class AuthService
                     RefreshTokenExpiresAt = newRefresh.ExpiresAt,
                     SessionId = newAccess.SessionId,
                     IsGracePeriodHit = false,
-                    Reader = MapToProfile(reader)
+                    Reader = await MapProfileAsync(reader, ct)
                 };
 
                 return CreateSuccess(
@@ -341,7 +344,7 @@ public sealed class AuthService
                     RefreshTokenExpiresAt = graceReader.RefreshTokenExpiresAt.Value,
                     SessionId = graceAccess.SessionId,
                     IsGracePeriodHit = true,
-                    Reader = MapToProfile(graceReader)
+                    Reader = await MapProfileAsync(graceReader, ct)
                 };
 
                 return CreateSuccess(
@@ -353,6 +356,12 @@ public sealed class AuthService
                 JsonResource.Unauthorized,
                 "Invalid or expired refresh token. Please sign in again.");
         }
+        catch (DbUpdateConcurrencyException) when (retriesLeft > 0 && !ct.IsCancellationRequested)
+        {
+            // Another request changed the session; re-read it before deciding what to do.
+            _db.ChangeTracker.Clear();
+            return await RefreshTokenAsync(rawRefreshToken, ct, retriesLeft - 1);
+        }
         catch (Exception ex)
         {
             return Result<ReaderAuthTokenBundle>.Error(
@@ -362,7 +371,10 @@ public sealed class AuthService
         }
     }
 
-    public async Task<Result<bool>> LogoutAsync(string? rawRefreshToken, CancellationToken ct = default)
+    public Task<Result<bool>> LogoutAsync(string? rawRefreshToken, CancellationToken ct = default) =>
+        LogoutAsync(rawRefreshToken, ct, retriesLeft: 2);
+
+    private async Task<Result<bool>> LogoutAsync(string? rawRefreshToken, CancellationToken ct, int retriesLeft)
     {
         try
         {
@@ -394,6 +406,12 @@ public sealed class AuthService
             }
 
             return CreateSuccess(true, "Logged out successfully.");
+        }
+        catch (DbUpdateConcurrencyException) when (retriesLeft > 0 && !ct.IsCancellationRequested)
+        {
+            // Another request changed the session; re-read it before deciding what to do.
+            _db.ChangeTracker.Clear();
+            return await LogoutAsync(rawRefreshToken, ct, retriesLeft - 1);
         }
         catch (Exception ex)
         {
@@ -434,7 +452,7 @@ public sealed class AuthService
                     "Your reader account is not active.");
             }
 
-            return Result<ReaderProfileResModel>.Success(MapToProfile(reader));
+            return Result<ReaderProfileResModel>.Success(await MapProfileAsync(reader, ct));
         }
         catch (Exception ex)
         {
@@ -500,7 +518,7 @@ public sealed class AuthService
 
             await _db.SaveChangesAsync(ct);
 
-            return CreateSuccess(MapToProfile(reader), "Reader profile updated successfully.");
+            return CreateSuccess(await MapProfileAsync(reader, ct), "Reader profile updated successfully.");
         }
         catch (Exception ex)
         {
@@ -511,7 +529,10 @@ public sealed class AuthService
         }
     }
 
-    public async Task<Result<bool>> ChangePasswordAsync(ChangeReaderPasswordReqModel req, CancellationToken ct = default)
+    public Task<Result<bool>> ChangePasswordAsync(ChangeReaderPasswordReqModel req, CancellationToken ct = default) =>
+        ChangePasswordAsync(req, ct, retriesLeft: 2);
+
+    private async Task<Result<bool>> ChangePasswordAsync(ChangeReaderPasswordReqModel req, CancellationToken ct, int retriesLeft)
     {
         try
         {
@@ -551,6 +572,12 @@ public sealed class AuthService
 
             return CreateSuccess(true, "Password changed successfully. Please sign in again.");
         }
+        catch (DbUpdateConcurrencyException) when (retriesLeft > 0 && !ct.IsCancellationRequested)
+        {
+            // Another request changed the session; re-read it before deciding what to do.
+            _db.ChangeTracker.Clear();
+            return await ChangePasswordAsync(req, ct, retriesLeft - 1);
+        }
         catch (Exception ex)
         {
             return Result<bool>.Error(
@@ -560,20 +587,30 @@ public sealed class AuthService
         }
     }
 
-    private static ReaderProfileResModel MapToProfile(TblReader reader) => new()
+    private async Task<ReaderProfileResModel> MapProfileAsync(TblReader reader, CancellationToken ct)
     {
-        ReaderId = reader.ReaderId,
-        FirstName = reader.FirstName,
-        LastName = reader.LastName,
-        Username = reader.Username,
-        Email = reader.Email,
-        AvatarUrl = reader.AvatarUrl,
-        Bio = reader.Bio,
-        IsActive = reader.IsActive,
-        LastLoginAt = reader.LastLoginAt,
-        CreatedAt = reader.CreatedAt,
-        UpdatedAt = reader.UpdatedAt
-    };
+        var deskOpen = await _db.TblAuthors
+            .AsNoTracking()
+            .AnyAsync(
+                author => author.ReaderId == reader.ReaderId && author.IsApproved && author.IsActive,
+                ct);
+
+        return new ReaderProfileResModel
+        {
+            ReaderId = reader.ReaderId,
+            FirstName = reader.FirstName,
+            LastName = reader.LastName,
+            Username = reader.Username,
+            Email = reader.Email,
+            AvatarUrl = reader.AvatarUrl,
+            Bio = reader.Bio,
+            IsActive = reader.IsActive,
+            AuthorDeskOpen = deskOpen,
+            LastLoginAt = reader.LastLoginAt,
+            CreatedAt = reader.CreatedAt,
+            UpdatedAt = reader.UpdatedAt
+        };
+    }
 
     private static string GenerateBaseUsername(string firstName, string lastName)
     {

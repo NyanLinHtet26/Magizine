@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Security.Claims;
 using Magizine.DataBase;
 using Magizine.Shared.Enums;
 using Magizine.Shared.Exceptions;
@@ -6,7 +7,9 @@ using Magizine.Shared.JsonResources;
 using Magizine.Shared.Security;
 using MagizineAuthor.Api.Features.Auth;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
+using Microsoft.IdentityModel.Tokens;
 using Microsoft.Net.Http.Headers;
 using Microsoft.OpenApi;
 
@@ -116,6 +119,11 @@ public static class FeatureManager
 
         jwtOptions.Validate(appName);
 
+        var readerJwt = builder.Configuration.GetSection("ReaderJwt").Get<JwtOptions>()
+            ?? throw new InvalidOperationException(
+                $"The 'ReaderJwt' configuration section is missing from {appName}.");
+        readerJwt.Validate($"{appName} ReaderJwt");
+
         builder.Services.AddSingleton(Options.Create(jwtOptions));
 
         builder.Services
@@ -123,7 +131,7 @@ public static class FeatureManager
             .AddJwtBearer(options =>
             {
                 // Validation rules come from Shared so the Admin and Author APIs cannot diverge.
-                options.TokenValidationParameters = jwtOptions.ToValidationParameters();
+                options.TokenValidationParameters = ReaderAndAuthorValidation(jwtOptions, readerJwt);
 
                 // Keep raw RFC 7519 claim names, so a "role" claim arrives as "role" rather than
                 // being silently rewritten to ClaimTypes.Role.
@@ -131,29 +139,53 @@ public static class FeatureManager
 
                 options.Events = new JwtBearerEvents
                 {
-                    OnMessageReceived = context =>
-                    {
-                        // Priority 1: Standard Authorization: Bearer <token> header.
-                        // Priority 2: Fallback to the HttpOnly author_access_token cookie for Browser SPAs.
-                        if (string.IsNullOrEmpty(context.Request.Headers.Authorization) &&
-                            context.Request.Cookies.TryGetValue(MagizineClaims.AuthorAccessTokenCookie, out var cookieToken) &&
-                            !string.IsNullOrWhiteSpace(cookieToken))
-                        {
-                            context.Token = cookieToken;
-                        }
-
-                        return Task.CompletedTask;
-                    },
-
-                    OnTokenValidated = context =>
+                    OnTokenValidated = async context =>
                     {
                         var tokenType = context.Principal?.FindFirst(MagizineClaims.TokenType)?.Value;
                         if (!string.Equals(tokenType, MagizineClaims.AccessTokenType, StringComparison.Ordinal))
                         {
                             context.Fail("Invalid token purpose.");
+                            return;
                         }
 
-                        return Task.CompletedTask;
+                        var role = context.Principal?.FindFirst(MagizineClaims.Role)?.Value;
+                        if (!string.Equals(role, MagizineClaims.ReaderRole, StringComparison.Ordinal))
+                        {
+                            return;
+                        }
+
+                        var readerId = context.Principal?.FindFirst(MagizineClaims.Subject)?.Value;
+                        var db = context.HttpContext.RequestServices.GetRequiredService<MagizineDbContext>();
+                        var reader = string.IsNullOrWhiteSpace(readerId)
+                            ? null
+                            : await db.TblReaders.AsNoTracking()
+                                .FirstOrDefaultAsync(item => item.ReaderId == readerId && item.IsActive);
+                        var author = reader == null
+                            ? null
+                            : await db.TblAuthors.AsNoTracking()
+                                .FirstOrDefaultAsync(item =>
+                                    item.ReaderId == reader.ReaderId && item.IsApproved && item.IsActive,
+                                    context.HttpContext.RequestAborted);
+                        if (author == null)
+                        {
+                            context.HttpContext.Items["AuthorDeskClosed"] = true;
+                            context.Fail("Writing is not open on this account.");
+                            return;
+                        }
+
+                        var identity = new ClaimsIdentity(
+                            context.Principal?.Identity?.AuthenticationType,
+                            MagizineClaims.Subject,
+                            MagizineClaims.Role);
+                        identity.AddClaim(new Claim(MagizineClaims.Subject, author.AuthorId));
+                        identity.AddClaim(new Claim(MagizineClaims.Role, MagizineClaims.AuthorRole));
+                        identity.AddClaim(new Claim(MagizineClaims.TokenType, MagizineClaims.AccessTokenType));
+                        if (context.Principal?.FindFirst(MagizineClaims.SessionId) is { } session)
+                        {
+                            identity.AddClaim(session);
+                        }
+
+                        context.Principal = new ClaimsPrincipal(identity);
                     },
 
                     // HandleResponse is set on both, so the envelope is always the body. The
@@ -163,6 +195,14 @@ public static class FeatureManager
                     // spec-compliant client has no way to know it should send a token at all.
                     OnChallenge = async context =>
                     {
+                        if (context.HttpContext.Items.ContainsKey("AuthorDeskClosed"))
+                        {
+                            context.HandleResponse();
+                            await WriteAuthEnvelopeAsync(context.HttpContext, StatusCodes.Status403Forbidden,
+                                JsonResource.Forbidden, "Writing is not open on this account.", challenge: false);
+                            return;
+                        }
+
                         if (context.AuthenticateFailure is { } failure)
                         {
                             // Resolve from RequestServices so we never log through a disposed startup factory.
@@ -229,6 +269,30 @@ public static class FeatureManager
         builder.Services.AddSingleton<PasswordHasher>();
         builder.Services.AddSingleton<JwtTokenGenerator>();
         return builder;
+    }
+
+    /// <summary>
+    /// Accepts an author token, or a magazine reader token for an account whose writing role is open.
+    /// The reader token is rewritten to that author id after validation.
+    /// </summary>
+    private static TokenValidationParameters ReaderAndAuthorValidation(JwtOptions authorJwt, JwtOptions readerJwt)
+    {
+        return new TokenValidationParameters
+        {
+            ValidateIssuer = true,
+            ValidIssuers = [authorJwt.Issuer, readerJwt.Issuer],
+            ValidateAudience = true,
+            ValidAudiences = [authorJwt.Audience, readerJwt.Audience],
+            ValidateIssuerSigningKey = true,
+            IssuerSigningKeys = [authorJwt.ToSigningKey(), readerJwt.ToSigningKey()],
+            ValidateLifetime = true,
+            ClockSkew = TimeSpan.Zero,
+            RequireExpirationTime = true,
+            RequireSignedTokens = true,
+            ValidAlgorithms = [SecurityAlgorithms.HmacSha256],
+            NameClaimType = MagizineClaims.Subject,
+            RoleClaimType = MagizineClaims.Role
+        };
     }
 
     /// <summary>

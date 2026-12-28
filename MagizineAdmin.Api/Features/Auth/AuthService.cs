@@ -89,6 +89,7 @@ public sealed class AuthService
             var accessToken = _jwtTokenGenerator.Generate(admin.AdminId, admin.Username, admin.Role);
             var refreshToken = _jwtTokenGenerator.GenerateRefreshToken();
 
+            admin.ActiveSessionId = accessToken.SessionId;
             admin.RefreshTokenHash = refreshToken.TokenHash;
             admin.RefreshTokenExpiresAt = refreshToken.ExpiresAt;
             admin.PreviousRefreshTokenHash = null;
@@ -120,7 +121,10 @@ public sealed class AuthService
         }
     }
 
-    public async Task<Result<AuthTokenBundle>> RefreshTokenAsync(string? rawRefreshToken, CancellationToken ct = default)
+    public Task<Result<AuthTokenBundle>> RefreshTokenAsync(string? rawRefreshToken, CancellationToken ct = default) =>
+        RefreshTokenAsync(rawRefreshToken, ct, retriesLeft: 2);
+
+    private async Task<Result<AuthTokenBundle>> RefreshTokenAsync(string? rawRefreshToken, CancellationToken ct, int retriesLeft)
     {
         try
         {
@@ -147,8 +151,9 @@ public sealed class AuthService
                         "Your admin account has been deactivated.");
                 }
 
-                if (admin.RefreshTokenExpiresAt == null || admin.RefreshTokenExpiresAt <= now)
+                if (admin.ActiveSessionId is null || admin.RefreshTokenExpiresAt == null || admin.RefreshTokenExpiresAt <= now)
                 {
+                    admin.ActiveSessionId = null;
                     admin.RefreshTokenHash = null;
                     admin.RefreshTokenExpiresAt = null;
                     admin.PreviousRefreshTokenHash = null;
@@ -164,7 +169,7 @@ public sealed class AuthService
                 admin.PreviousRefreshTokenHash = admin.RefreshTokenHash;
                 admin.PreviousRefreshTokenExpiresAt = now.Add(_jwtOptions.RefreshTokenGracePeriod);
 
-                var newAccess = _jwtTokenGenerator.Generate(admin.AdminId, admin.Username, admin.Role);
+                var newAccess = _jwtTokenGenerator.Generate(admin.AdminId, admin.Username, admin.Role, admin.ActiveSessionId);
                 var newRefresh = _jwtTokenGenerator.GenerateRefreshToken();
 
                 admin.RefreshTokenHash = newRefresh.TokenHash;
@@ -206,7 +211,8 @@ public sealed class AuthService
                         "Your admin account has been deactivated.");
                 }
 
-                if (graceAdmin.RefreshTokenExpiresAt == null || graceAdmin.RefreshTokenExpiresAt <= now)
+                if (graceAdmin.ActiveSessionId is null || graceAdmin.RefreshTokenExpiresAt == null ||
+                    graceAdmin.RefreshTokenExpiresAt <= now)
                 {
                     return Result<AuthTokenBundle>.Error(
                         JsonResource.Unauthorized,
@@ -214,7 +220,8 @@ public sealed class AuthService
                 }
 
                 // Grace Period Hit: Issue a fresh AccessToken WITHOUT rotating RefreshTokenHash again
-                var graceAccess = _jwtTokenGenerator.Generate(graceAdmin.AdminId, graceAdmin.Username, graceAdmin.Role);
+                var graceAccess = _jwtTokenGenerator.Generate(
+                    graceAdmin.AdminId, graceAdmin.Username, graceAdmin.Role, graceAdmin.ActiveSessionId);
 
                 _logger.LogInformation(
                     "Grace period refresh hit for AdminId {AdminId} within {GraceSeconds}s leeway window.",
@@ -241,6 +248,12 @@ public sealed class AuthService
                 JsonResource.Unauthorized,
                 "Invalid or expired refresh token. Please sign in again.");
         }
+        catch (DbUpdateConcurrencyException) when (retriesLeft > 0 && !ct.IsCancellationRequested)
+        {
+            // Another request changed the session; re-read it before deciding what to do.
+            _db.ChangeTracker.Clear();
+            return await RefreshTokenAsync(rawRefreshToken, ct, retriesLeft - 1);
+        }
         catch (Exception ex)
         {
             return Result<AuthTokenBundle>.Error(
@@ -250,7 +263,10 @@ public sealed class AuthService
         }
     }
 
-    public async Task<Result<bool>> LogoutAsync(string? rawRefreshToken, CancellationToken ct = default)
+    public Task<Result<bool>> LogoutAsync(string? rawRefreshToken, CancellationToken ct = default) =>
+        LogoutAsync(rawRefreshToken, ct, retriesLeft: 2);
+
+    private async Task<Result<bool>> LogoutAsync(string? rawRefreshToken, CancellationToken ct, int retriesLeft)
     {
         try
         {
@@ -272,6 +288,7 @@ public sealed class AuthService
 
             if (admin != null)
             {
+                admin.ActiveSessionId = null;
                 admin.RefreshTokenHash = null;
                 admin.RefreshTokenExpiresAt = null;
                 admin.PreviousRefreshTokenHash = null;
@@ -282,6 +299,12 @@ public sealed class AuthService
             }
 
             return CreateSuccess(true, "Logged out successfully.");
+        }
+        catch (DbUpdateConcurrencyException) when (retriesLeft > 0 && !ct.IsCancellationRequested)
+        {
+            // Another request changed the session; re-read it before deciding what to do.
+            _db.ChangeTracker.Clear();
+            return await LogoutAsync(rawRefreshToken, ct, retriesLeft - 1);
         }
         catch (Exception ex)
         {
@@ -391,7 +414,10 @@ public sealed class AuthService
         }
     }
 
-    public async Task<Result<bool>> ChangePasswordAsync(ChangeAdminPasswordReqModel req, CancellationToken ct = default)
+    public Task<Result<bool>> ChangePasswordAsync(ChangeAdminPasswordReqModel req, CancellationToken ct = default) =>
+        ChangePasswordAsync(req, ct, retriesLeft: 2);
+
+    private async Task<Result<bool>> ChangePasswordAsync(ChangeAdminPasswordReqModel req, CancellationToken ct, int retriesLeft)
     {
         try
         {
@@ -426,6 +452,7 @@ public sealed class AuthService
             }
 
             admin.PasswordHash = _passwordHasher.Hash(req.NewPassword);
+            admin.ActiveSessionId = null;
             admin.RefreshTokenHash = null;
             admin.RefreshTokenExpiresAt = null;
             admin.PreviousRefreshTokenHash = null;
@@ -437,6 +464,12 @@ public sealed class AuthService
             return CreateSuccess(
                 true,
                 "Password changed successfully. Please sign in again with your new password.");
+        }
+        catch (DbUpdateConcurrencyException) when (retriesLeft > 0 && !ct.IsCancellationRequested)
+        {
+            // Another request changed the session; re-read it before deciding what to do.
+            _db.ChangeTracker.Clear();
+            return await ChangePasswordAsync(req, ct, retriesLeft - 1);
         }
         catch (Exception ex)
         {

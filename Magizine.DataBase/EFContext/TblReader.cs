@@ -49,6 +49,8 @@ public partial class TblReader
 
     public virtual TblAuthor? TblAuthor { get; set; }
 
+    public virtual ICollection<TblReaderAuthorSubscription> TblReaderAuthorSubscriptions { get; set; } = new List<TblReaderAuthorSubscription>();
+
     public virtual ICollection<TblReaderBookmark> TblReaderBookmarks { get; set; } = new List<TblReaderBookmark>();
 
     public virtual ICollection<TblRequestArticle> TblRequestArticles { get; set; } = new List<TblRequestArticle>();

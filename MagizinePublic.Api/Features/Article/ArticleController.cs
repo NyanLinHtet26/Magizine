@@ -1,10 +1,12 @@
 using Magizine.Shared.Models;
 using Magizine.Shared.Models.Article;
 using Magizine.Shared.Models.Paging;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
 namespace MagizinePublic.Api.Features.Article;
 
+[AllowAnonymous]
 [ApiController]
 [Route("api/public/article")]
 public sealed class ArticleController : ControllerBase

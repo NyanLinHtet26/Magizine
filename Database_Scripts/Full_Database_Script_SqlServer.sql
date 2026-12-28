@@ -25,6 +25,7 @@ SET QUOTED_IDENTIFIER ON;
 SET ANSI_NULLS ON;
 GO
 
+IF OBJECT_ID('dbo.Tbl_ReaderAuthorSubscription', 'U') IS NOT NULL DROP TABLE dbo.Tbl_ReaderAuthorSubscription;
 IF OBJECT_ID('dbo.Tbl_ReaderBookmark', 'U') IS NOT NULL DROP TABLE dbo.Tbl_ReaderBookmark;
 IF OBJECT_ID('dbo.Tbl_Ads', 'U') IS NOT NULL DROP TABLE dbo.Tbl_Ads;
 IF OBJECT_ID('dbo.Tbl_Notification', 'U') IS NOT NULL DROP TABLE dbo.Tbl_Notification;
@@ -388,6 +389,22 @@ GO
 
 CREATE NONCLUSTERED INDEX IX_Tbl_ReaderBookmark_ReaderId_CreatedAt ON dbo.Tbl_ReaderBookmark (ReaderId, CreatedAt DESC);
 CREATE NONCLUSTERED INDEX IX_Tbl_ReaderBookmark_ArticleId          ON dbo.Tbl_ReaderBookmark (ArticleId);
+GO
+
+-- ----------------------------------------------------------------------------
+-- 13. Tbl_ReaderAuthorSubscription
+-- ----------------------------------------------------------------------------
+CREATE TABLE dbo.Tbl_ReaderAuthorSubscription (
+    ReaderAuthorSubscriptionId VARCHAR(26)    NOT NULL PRIMARY KEY,
+    ReaderId                   VARCHAR(26)    NOT NULL CONSTRAINT FK_ReaderAuthorSubscription_Reader REFERENCES dbo.Tbl_Reader(ReaderId) ON DELETE CASCADE,
+    AuthorId                   VARCHAR(26)    NOT NULL CONSTRAINT FK_ReaderAuthorSubscription_Author REFERENCES dbo.Tbl_Author(AuthorId) ON DELETE CASCADE,
+    CreatedAt                  DATETIMEOFFSET NOT NULL CONSTRAINT DF_ReaderAuthorSubscription_CreatedAt DEFAULT SYSDATETIMEOFFSET(),
+    CONSTRAINT UQ_ReaderAuthorSubscription_Reader_Author UNIQUE NONCLUSTERED (ReaderId, AuthorId)
+);
+GO
+
+CREATE NONCLUSTERED INDEX IX_Tbl_ReaderAuthorSubscription_ReaderId_CreatedAt ON dbo.Tbl_ReaderAuthorSubscription (ReaderId, CreatedAt DESC);
+CREATE NONCLUSTERED INDEX IX_Tbl_ReaderAuthorSubscription_AuthorId          ON dbo.Tbl_ReaderAuthorSubscription (AuthorId);
 GO
 
 

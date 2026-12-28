@@ -41,6 +41,12 @@ public class MagizineDbContext : AppDbContext
         modelBuilder.Entity<TblReaderBookmark>()
             .HasQueryFilter(e => !e.Article.IsDeleted && !e.Reader.IsDeleted);
 
+        // Tbl_ReaderAuthorSubscription uses hard deletes, but its required navigations point to
+        // soft-deletable TblAuthor and TblReader. Matching filter eliminates EF Core warning 10622
+        // and excludes soft-deleted authors/readers from follow lists and subscriber counts.
+        modelBuilder.Entity<TblReaderAuthorSubscription>()
+            .HasQueryFilter(e => !e.Author.IsDeleted && !e.Reader.IsDeleted);
+
         // A refresh or revocation may only update the session it originally read.
         modelBuilder.Entity<TblAdmin>().Property(e => e.RefreshTokenHash).IsConcurrencyToken();
         modelBuilder.Entity<TblReader>().Property(e => e.RefreshTokenHash).IsConcurrencyToken();

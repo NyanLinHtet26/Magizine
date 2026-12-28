@@ -63,5 +63,7 @@ public partial class TblAuthor
 
     public virtual ICollection<TblNotification> TblNotifications { get; set; } = new List<TblNotification>();
 
+    public virtual ICollection<TblReaderAuthorSubscription> TblReaderAuthorSubscriptions { get; set; } = new List<TblReaderAuthorSubscription>();
+
     public virtual ICollection<TblRequestArticle> TblRequestArticles { get; set; } = new List<TblRequestArticle>();
 }

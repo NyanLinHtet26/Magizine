@@ -33,6 +33,8 @@ public partial class AppDbContext : DbContext
 
     public virtual DbSet<TblReader> TblReaders { get; set; }
 
+    public virtual DbSet<TblReaderAuthorSubscription> TblReaderAuthorSubscriptions { get; set; }
+
     public virtual DbSet<TblReaderBookmark> TblReaderBookmarks { get; set; }
 
     public virtual DbSet<TblRequestArticle> TblRequestArticles { get; set; }
@@ -468,6 +470,38 @@ public partial class AppDbContext : DbContext
             entity.HasOne(d => d.DeletedByAdmin).WithMany(p => p.TblReaders)
                 .HasForeignKey(d => d.DeletedByAdminId)
                 .HasConstraintName("FK_Reader_DeletedByAdmin");
+        });
+
+        modelBuilder.Entity<TblReaderAuthorSubscription>(entity =>
+        {
+            entity.HasKey(e => e.ReaderAuthorSubscriptionId).HasName("PK__Tbl_Read__2634814AC24D2528");
+
+            entity.ToTable("Tbl_ReaderAuthorSubscription");
+
+            entity.HasIndex(e => e.AuthorId, "IX_Tbl_ReaderAuthorSubscription_AuthorId");
+
+            entity.HasIndex(e => new { e.ReaderId, e.CreatedAt }, "IX_Tbl_ReaderAuthorSubscription_ReaderId_CreatedAt").IsDescending(false, true);
+
+            entity.HasIndex(e => new { e.ReaderId, e.AuthorId }, "UQ_ReaderAuthorSubscription_Reader_Author").IsUnique();
+
+            entity.Property(e => e.ReaderAuthorSubscriptionId)
+                .HasMaxLength(26)
+                .IsUnicode(false);
+            entity.Property(e => e.AuthorId)
+                .HasMaxLength(26)
+                .IsUnicode(false);
+            entity.Property(e => e.CreatedAt).HasDefaultValueSql("(sysdatetimeoffset())", "DF_ReaderAuthorSubscription_CreatedAt");
+            entity.Property(e => e.ReaderId)
+                .HasMaxLength(26)
+                .IsUnicode(false);
+
+            entity.HasOne(d => d.Author).WithMany(p => p.TblReaderAuthorSubscriptions)
+                .HasForeignKey(d => d.AuthorId)
+                .HasConstraintName("FK_ReaderAuthorSubscription_Author");
+
+            entity.HasOne(d => d.Reader).WithMany(p => p.TblReaderAuthorSubscriptions)
+                .HasForeignKey(d => d.ReaderId)
+                .HasConstraintName("FK_ReaderAuthorSubscription_Reader");
         });
 
         modelBuilder.Entity<TblReaderBookmark>(entity =>

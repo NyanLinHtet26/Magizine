@@ -1,9 +1,11 @@
 using Magizine.Shared.Models;
 using Magizine.Shared.Models.ArticleCategory;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
 namespace MagizinePublic.Api.Features.ArticleCategory;
 
+[AllowAnonymous]
 [ApiController]
 [Route("api/public/article-category")]
 public sealed class ArticleCategoryController : ControllerBase

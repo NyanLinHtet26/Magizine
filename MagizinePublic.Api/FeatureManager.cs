@@ -10,6 +10,7 @@ using MagizinePublic.Api.Features.Article;
 using MagizinePublic.Api.Features.ArticleCategory;
 using MagizinePublic.Api.Features.Auth;
 using MagizinePublic.Api.Features.AuthorArticle;
+using MagizinePublic.Api.Features.AuthorSubscription;
 using MagizinePublic.Api.Features.Bookmark;
 using MagizinePublic.Api.Features.RequestArticle;
 using MagizinePublic.Api.Security;
@@ -361,6 +362,7 @@ public static class FeatureManager
         builder.Services.AddScoped<IAuthorizationHandler, AuthorDeskAuthorizationHandler>();
         builder.Services.AddScoped<AuthService>();
         builder.Services.AddScoped<AuthorArticleService>();
+        builder.Services.AddScoped<AuthorSubscriptionService>();
         builder.Services.AddScoped<ArticleCategoryService>();
         builder.Services.AddScoped<ArticleService>();
         builder.Services.AddScoped<BookmarkService>();

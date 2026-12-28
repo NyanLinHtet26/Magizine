@@ -1,7 +1,9 @@
 using System.Diagnostics;
+using System.Net;
 using Magizine.Shared.Enums;
 using Magizine.Shared.Exceptions;
 using Microsoft.AspNetCore.Diagnostics;
+using Microsoft.Net.Http.Headers;
 
 namespace MagizineAdmin.Api;
 
@@ -63,8 +65,24 @@ public sealed class GlobalExceptionHandler(ILogger<GlobalExceptionHandler> logge
                 traceId);
         }
 
+        if (httpContext.Response.HasStarted)
+        {
+            logger.LogWarning(
+                "Response already started before GlobalExceptionHandler could write error envelope for {Method} {Path} (traceId {TraceId}).",
+                httpContext.Request.Method,
+                httpContext.Request.Path,
+                traceId);
+            return false;
+        }
+
         httpContext.Response.StatusCode = (int)descriptor.Status;
         httpContext.Response.ContentType = "application/json";
+
+        if (descriptor.Status == HttpStatusCode.Unauthorized
+            && !httpContext.Response.Headers.ContainsKey(HeaderNames.WWWAuthenticate))
+        {
+            httpContext.Response.Headers[HeaderNames.WWWAuthenticate] = "Bearer";
+        }
 
         // Shaped like Result<T> so clients parse one envelope. RespType is the enum name via
         // JsonStringEnumConverter, and property names are PascalCase via PropertyNamingPolicy = null.

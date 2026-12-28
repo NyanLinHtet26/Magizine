@@ -13,13 +13,13 @@ namespace Magizine.Shared.Security;
 /// </remarks>
 public static class MagizineClaims
 {
-    /// <summary>Subject - the numeric user id, as a string. The stable identity of the caller.</summary>
+    /// <summary>Subject - the 26-char ULID user id, as a string. The stable identity of the caller.</summary>
     public const string Subject = "sub";
 
     /// <summary>JWT id - a per-login identifier, so a specific session can be traced or revoked.</summary>
     public const string SessionId = "jti";
 
-    /// <summary>Role name, matching an <c>EnumAdminRole</c> member. Drives role-based authorization.</summary>
+    /// <summary>Role name, matching an <c>EnumAdminRole</c> or portal role. Drives role-based authorization.</summary>
     public const string Role = "role";
 
     /// <summary>Display username. Never used for authorization - only for display and logging.</summary>
@@ -34,25 +34,43 @@ public static class MagizineClaims
     /// <summary>Value of <see cref="TokenType"/> for a normal API token.</summary>
     public const string AccessTokenType = "access";
 
-    /// <summary>HttpOnly cookie carrying the short-lived JWT access token for Admin API calls.</summary>
+    /// <summary>Staff role for full editorial and administrative control.</summary>
+    public const string AdminRole = "Admin";
+
+    /// <summary>Staff role for manuscript review, pitches, and read-only published/category access.</summary>
+    public const string EditorRole = "Editor";
+
+    /// <summary>Authorization policy permitting both <see cref="AdminRole"/> and <see cref="EditorRole"/>.</summary>
+    public const string StaffPolicy = "Staff";
+
+    /// <summary>Authorization policy permitting <see cref="AdminRole"/> only.</summary>
+    public const string AdminOnlyPolicy = "AdminOnly";
+
+    /// <summary>Authorization policy permitting any authenticated Public Reader.</summary>
+    public const string ReaderPolicy = "Reader";
+
+    /// <summary>Authorization policy permitting a Public Reader whose linked Author desk is open.</summary>
+    public const string AuthorDeskPolicy = "AuthorDesk";
+
+    /// <summary>Legacy HttpOnly cookie name cleared on Admin logout/password change.</summary>
     public const string AdminAccessTokenCookie = "admin_access_token";
 
     /// <summary>HttpOnly cookie carrying the long-lived opaque refresh token, scoped to /api/admin/auth.</summary>
     public const string AdminRefreshTokenCookie = "admin_refresh_token";
 
-    /// <summary>Role claim value embedded in Author JWTs.</summary>
+    /// <summary>Role claim value for Author identity.</summary>
     public const string AuthorRole = "Author";
 
-    /// <summary>HttpOnly cookie carrying the short-lived JWT access token for Author API calls.</summary>
+    /// <summary>Legacy HttpOnly cookie name cleared on Author logout/password change.</summary>
     public const string AuthorAccessTokenCookie = "author_access_token";
 
-    /// <summary>HttpOnly cookie carrying the long-lived opaque refresh token, scoped to /api/author/auth.</summary>
+    /// <summary>Legacy HttpOnly cookie name cleared on Author logout/password change.</summary>
     public const string AuthorRefreshTokenCookie = "author_refresh_token";
 
-    /// <summary>Role claim value embedded in Public Reader JWTs.</summary>
+    /// <summary>Role claim value embedded in Public Reader JWTs (unified User + Author account).</summary>
     public const string ReaderRole = "Reader";
 
-    /// <summary>HttpOnly cookie carrying the short-lived JWT access token for Public Reader API calls.</summary>
+    /// <summary>Legacy HttpOnly cookie name cleared on Reader logout/password change.</summary>
     public const string ReaderAccessTokenCookie = "reader_access_token";
 
     /// <summary>HttpOnly cookie carrying the long-lived opaque refresh token, scoped to /api/public/auth.</summary>

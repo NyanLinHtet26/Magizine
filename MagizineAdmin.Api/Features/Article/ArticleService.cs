@@ -1,6 +1,6 @@
 using Magizine.DataBase;
 using Magizine.DataBase.Models;
-using Magizine.DataBase.Paging;
+using Magizine.Shared.Enums;
 using Magizine.Shared.JsonResources;
 using Magizine.Shared.Models;
 using Magizine.Shared.Models.Article;
@@ -20,8 +20,10 @@ public sealed class ArticleService
     private readonly MagizineDbContext _db;
     private readonly DapperService _dapperService;
     private readonly IFileStorageService _fileStorage;
+    private readonly IStoryHtmlSanitizer _htmlSanitizer;
     private readonly IHttpContextAccessor _httpContextAccessor;
     private readonly ILogger<ArticleService> _logger;
+    private readonly TimeProvider _timeProvider;
 
     private string? AuthorizedAdminId =>
         _httpContextAccessor.HttpContext?.User?.FindFirst(MagizineClaims.Subject)?.Value;
@@ -30,14 +32,18 @@ public sealed class ArticleService
         MagizineDbContext db,
         DapperService dapperService,
         IFileStorageService fileStorage,
+        IStoryHtmlSanitizer htmlSanitizer,
         IHttpContextAccessor httpContextAccessor,
-        ILogger<ArticleService> logger)
+        ILogger<ArticleService> logger,
+        TimeProvider? timeProvider = null)
     {
         _db = db;
         _dapperService = dapperService;
         _fileStorage = fileStorage;
+        _htmlSanitizer = htmlSanitizer;
         _httpContextAccessor = httpContextAccessor;
         _logger = logger;
+        _timeProvider = timeProvider ?? TimeProvider.System;
     }
 
     public async Task<Result<PagedResult<ArticleResModel>>> GetArticleList(ArticleListReqModel req, CancellationToken ct = default)
@@ -45,7 +51,7 @@ public sealed class ArticleService
         try
         {
             var pageReq = PageRequest.Create(req.Page, req.PageSize);
-            
+
             var parameters = new
             {
                 p_search_keyword = req.SearchKeyword,
@@ -59,16 +65,16 @@ public sealed class ArticleService
             };
 
             var paged = await _dapperService.GetPagedListAsync<ArticleResModel>(
-                "fn_get_article_list", 
-                parameters, 
-                "ArticleId", 
+                "fn_get_article_list",
+                parameters,
+                "ArticleId",
                 pageReq);
 
             return Result<PagedResult<ArticleResModel>>.Success(paged);
         }
         catch (Exception ex)
         {
-            return Result<PagedResult<ArticleResModel>>.Error(ex, "ME#999", e => _logger.LogError(e, "Error retrieving article list via Dapper"));
+            return Result<PagedResult<ArticleResModel>>.Error(ex, JsonResource.Fail, e => _logger.LogError(e, "Error retrieving article list via Dapper"));
         }
     }
 
@@ -77,7 +83,7 @@ public sealed class ArticleService
         try
         {
             var article = await _dapperService.GetFirstOrDefaultAsync<ArticleResModel>(
-                "fn_get_article_by_id", 
+                "fn_get_article_by_id",
                 new { p_article_id = req.ArticleId, p_author_id = (string?)null });
 
             if (article == null)
@@ -93,7 +99,7 @@ public sealed class ArticleService
         }
         catch (Exception ex)
         {
-            return Result<ArticleResModel>.Error(ex, "ME#999", e => _logger.LogError(e, "Error retrieving article via Dapper"));
+            return Result<ArticleResModel>.Error(ex, JsonResource.Fail, e => _logger.LogError(e, "Error retrieving article via Dapper"));
         }
     }
 
@@ -102,21 +108,43 @@ public sealed class ArticleService
         var newlySavedFiles = new List<string>();
         try
         {
-            var isCategoryValid = await _db.TblArticleCategories.AnyAsync(c => c.ArticleCategoryId == req.ArticleCategoryId && !c.IsDeleted, ct);
+            var statusInput = string.IsNullOrWhiteSpace(req.Status)
+                ? EnumArticleStatus.Draft.ToDbString()
+                : req.Status.Trim();
+
+            if (!statusInput.TryToEnum<EnumArticleStatus>(out var parsedStatus))
+            {
+                return Result<ArticleResModel>.Error(
+                    JsonResource.Validation,
+                    "Status must be Draft, InReview, Published, or Archived.");
+            }
+
+            var isCategoryValid = await _db.TblArticleCategories.AnyAsync(c => c.ArticleCategoryId == req.ArticleCategoryId, ct);
             if (!isCategoryValid)
                 return Result<ArticleResModel>.Error(JsonResource.Validation, "Selected Category does not exist.");
 
-            var isAuthorValid = await _db.TblAuthors.AnyAsync(a => a.AuthorId == req.AuthorId && !a.IsDeleted, ct);
+            var isAuthorValid = await _db.TblAuthors.AnyAsync(a => a.AuthorId == req.AuthorId, ct);
             if (!isAuthorValid)
                 return Result<ArticleResModel>.Error(JsonResource.Validation, "Selected Author does not exist.");
 
             if (req.GalleryItems is { Count: > MaxGalleryPhotosPerRequest })
             {
-                return Result<ArticleResModel>.Error(JsonResource.Validation, $"Maximum {MaxGalleryPhotosPerRequest} gallery photos are allowed per request.");
+                return Result<ArticleResModel>.Error(JsonResource.Validation, $"Maximum {MaxGalleryPhotosPerRequest} gallery photos are allowed per article.");
+            }
+
+            if (req.CoverPhoto is null && !IsSafeCoverPhotoUrl(req.PhotoUrl))
+            {
+                return Result<ArticleResModel>.Error(JsonResource.Validation, "Cover photo URL must be an upload path or http(s) URL.");
+            }
+
+            var hasCover = req.CoverPhoto is not null || !string.IsNullOrWhiteSpace(req.PhotoUrl);
+            if (req.GalleryItems is { Count: > 0 } && !hasCover)
+            {
+                return Result<ArticleResModel>.Error(JsonResource.Validation, "A cover photo is required before adding gallery photos.");
             }
 
             // 1. Save CoverPhoto if uploaded
-            var coverPhotoUrl = req.PhotoUrl;
+            var coverPhotoUrl = string.IsNullOrWhiteSpace(req.PhotoUrl) ? null : req.PhotoUrl.Trim();
             if (req.CoverPhoto is not null)
             {
                 var coverUpload = await _fileStorage.SavePhotoAsync(req.CoverPhoto, "articles", ct);
@@ -130,14 +158,15 @@ public sealed class ArticleService
             }
 
             var slug = Slugify(req.Title);
-            var isSlugTaken = await _db.TblArticles.AnyAsync(a => a.Slug == slug && !a.IsDeleted, ct);
+            var isSlugTaken = await _db.TblArticles.AnyAsync(a => a.Slug == slug, ct);
             if (isSlugTaken)
             {
-                slug = $"{slug}-{Guid.NewGuid().ToString().Substring(0, 5)}";
+                slug = $"{slug}-{Guid.NewGuid().ToString()[..5]}";
             }
 
             var articleId = Ulid.NewUlid().ToString();
-            var now = DateTimeOffset.UtcNow;
+            var now = _timeProvider.GetUtcNow();
+            var sanitizedBody = _htmlSanitizer.Sanitize(req.Body);
 
             var article = new TblArticle
             {
@@ -145,17 +174,17 @@ public sealed class ArticleService
                 Title = req.Title.Trim(),
                 SubTitle = req.SubTitle?.Trim(),
                 Slug = slug,
-                Body = req.Body,
+                Body = sanitizedBody,
                 PhotoUrl = coverPhotoUrl,
-                PhotoCaption = req.PhotoCaption,
-                PhotoCredit = req.PhotoCredit,
+                PhotoCaption = req.PhotoCaption?.Trim(),
+                PhotoCredit = req.PhotoCredit?.Trim(),
                 ArticleCategoryId = req.ArticleCategoryId,
                 AuthorId = req.AuthorId,
-                Status = req.Status ?? "Draft",
+                Status = parsedStatus.ToDbString(),
                 IsFeatured = req.IsFeatured,
                 IsSpotlight = req.IsSpotlight,
                 CreatedAt = now,
-                PublishedAt = req.Status == "Published" ? now : null
+                PublishedAt = parsedStatus == EnumArticleStatus.Published ? now : null
             };
 
             // 2. Save structured GalleryItems if uploaded
@@ -210,7 +239,7 @@ public sealed class ArticleService
             {
                 await _fileStorage.DeletePhotosAsync(newlySavedFiles, CancellationToken.None);
             }
-            return Result<ArticleResModel>.Error(ex, "ME#999", e => _logger.LogError(e, "Error creating article"));
+            return Result<ArticleResModel>.Error(ex, JsonResource.Fail, e => _logger.LogError(e, "Error creating article"));
         }
     }
 
@@ -220,7 +249,7 @@ public sealed class ArticleService
         try
         {
             var article = await _db.TblArticles
-                .FirstOrDefaultAsync(a => a.ArticleId == req.ArticleId && !a.IsDeleted, ct);
+                .FirstOrDefaultAsync(a => a.ArticleId == req.ArticleId, ct);
 
             if (article == null)
             {
@@ -229,24 +258,51 @@ public sealed class ArticleService
 
             if (article.ArticleCategoryId != req.ArticleCategoryId)
             {
-                var isCategoryValid = await _db.TblArticleCategories.AnyAsync(c => c.ArticleCategoryId == req.ArticleCategoryId && !c.IsDeleted, ct);
+                var isCategoryValid = await _db.TblArticleCategories.AnyAsync(c => c.ArticleCategoryId == req.ArticleCategoryId, ct);
                 if (!isCategoryValid) return Result<ArticleResModel>.Error(JsonResource.Validation, "Selected Category does not exist.");
             }
 
             if (article.AuthorId != req.AuthorId)
             {
-                var isAuthorValid = await _db.TblAuthors.AnyAsync(a => a.AuthorId == req.AuthorId && !a.IsDeleted, ct);
+                var isAuthorValid = await _db.TblAuthors.AnyAsync(a => a.AuthorId == req.AuthorId, ct);
                 if (!isAuthorValid) return Result<ArticleResModel>.Error(JsonResource.Validation, "Selected Author does not exist.");
             }
 
-            if (req.NewGalleryItems is { Count: > MaxGalleryPhotosPerRequest })
+            if (req.CoverPhoto is null && !req.RemoveCover && !IsSafeCoverPhotoUrl(req.PhotoUrl))
             {
-                return Result<ArticleResModel>.Error(JsonResource.Validation, $"Maximum {MaxGalleryPhotosPerRequest} gallery photos are allowed per request.");
+                return Result<ArticleResModel>.Error(JsonResource.Validation, "Cover photo URL must be an upload path or http(s) URL.");
             }
 
-            var now = DateTimeOffset.UtcNow;
+            var existingPhotos = await _db.TblArticlePhotos
+                .Where(p => p.ArticleId == article.ArticleId)
+                .ToListAsync(ct);
 
-            // 1. Replace CoverPhoto if a new file is uploaded
+            var removeIds = req.RemoveArticlePhotoIds is { Count: > 0 }
+                ? req.RemoveArticlePhotoIds.ToHashSet(StringComparer.Ordinal)
+                : [];
+
+            var photosToRemove = existingPhotos.Where(p => removeIds.Contains(p.ArticlePhotoId)).ToList();
+            var keptPhotos = existingPhotos.Where(p => !removeIds.Contains(p.ArticlePhotoId)).ToList();
+            var newGalleryCount = req.NewGalleryItems?.Count ?? 0;
+
+            if (keptPhotos.Count + newGalleryCount > MaxGalleryPhotosPerRequest)
+            {
+                return Result<ArticleResModel>.Error(JsonResource.Validation, $"Maximum {MaxGalleryPhotosPerRequest} gallery photos are allowed per article.");
+            }
+
+            var willHaveCover = req.CoverPhoto is not null
+                || (!req.RemoveCover && (!string.IsNullOrWhiteSpace(req.PhotoUrl) || !string.IsNullOrWhiteSpace(article.PhotoUrl)));
+
+            if (!willHaveCover && (keptPhotos.Count + newGalleryCount) > 0)
+            {
+                return Result<ArticleResModel>.Error(
+                    JsonResource.Validation,
+                    "A cover photo is required while gallery photos are attached. Remove gallery photos first or provide a cover photo.");
+            }
+
+            var now = _timeProvider.GetUtcNow();
+
+            // 1. Replace, remove, or keep CoverPhoto
             if (req.CoverPhoto is not null)
             {
                 var coverUpload = await _fileStorage.SavePhotoAsync(req.CoverPhoto, "articles", ct);
@@ -257,29 +313,37 @@ public sealed class ArticleService
 
                 newlySavedFiles.Add(coverUpload.Data!);
                 article.PhotoUrl = coverUpload.Data!;
+                article.PhotoCaption = req.PhotoCaption?.Trim();
+                article.PhotoCredit = req.PhotoCredit?.Trim();
             }
-            else if (!string.IsNullOrWhiteSpace(req.PhotoUrl))
+            else if (req.RemoveCover)
             {
-                article.PhotoUrl = req.PhotoUrl;
+                article.PhotoUrl = null;
+                article.PhotoCaption = null;
+                article.PhotoCredit = null;
+            }
+            else
+            {
+                if (!string.IsNullOrWhiteSpace(req.PhotoUrl))
+                {
+                    article.PhotoUrl = req.PhotoUrl.Trim();
+                }
+
+                article.PhotoCaption = req.PhotoCaption?.Trim();
+                article.PhotoCredit = req.PhotoCredit?.Trim();
             }
 
             // 2. Soft-delete any removed gallery photos
-            if (req.RemoveArticlePhotoIds is { Count: > 0 })
+            foreach (var photo in photosToRemove)
             {
-                var photosToRemove = await _db.TblArticlePhotos
-                    .Where(p => p.ArticleId == article.ArticleId && req.RemoveArticlePhotoIds.Contains(p.ArticlePhotoId) && !p.IsDeleted)
-                    .ToListAsync(ct);
-
-                foreach (var photo in photosToRemove)
-                {
-                    photo.IsDeleted = true;
-                    photo.DeletedAt = now;
-                    photo.DeletedByAdminId = AuthorizedAdminId;
-                    photo.UpdatedAt = now;
-                }
+                photo.IsDeleted = true;
+                photo.DeletedAt = now;
+                photo.DeletedByAdminId = AuthorizedAdminId;
+                photo.UpdatedAt = now;
             }
 
             // 3. Save and append any NewGalleryItems
+            var nextSortOrder = keptPhotos.Select(p => p.SortOrder).DefaultIfEmpty(0).Max();
             if (req.NewGalleryItems is { Count: > 0 })
             {
                 for (var i = 0; i < req.NewGalleryItems.Count; i++)
@@ -300,7 +364,7 @@ public sealed class ArticleService
                         PhotoUrl = photoUpload.Data!,
                         Caption = item.Caption?.Trim(),
                         Credit = item.Credit?.Trim(),
-                        SortOrder = item.SortOrder > 0 ? item.SortOrder : i + 1,
+                        SortOrder = item.SortOrder > 0 ? item.SortOrder : ++nextSortOrder,
                         CreatedAt = now
                     });
                 }
@@ -308,9 +372,7 @@ public sealed class ArticleService
 
             article.Title = req.Title.Trim();
             article.SubTitle = req.SubTitle?.Trim();
-            article.Body = req.Body;
-            article.PhotoCaption = req.PhotoCaption;
-            article.PhotoCredit = req.PhotoCredit;
+            article.Body = _htmlSanitizer.Sanitize(req.Body);
             article.ArticleCategoryId = req.ArticleCategoryId;
             article.AuthorId = req.AuthorId;
             article.UpdatedAt = now;
@@ -325,7 +387,7 @@ public sealed class ArticleService
             {
                 await _fileStorage.DeletePhotosAsync(newlySavedFiles, CancellationToken.None);
             }
-            return Result<ArticleResModel>.Error(ex, "ME#999", e => _logger.LogError(e, "Error updating article"));
+            return Result<ArticleResModel>.Error(ex, JsonResource.Fail, e => _logger.LogError(e, "Error updating article"));
         }
     }
 
@@ -333,34 +395,44 @@ public sealed class ArticleService
     {
         try
         {
+            if (!req.Status.Trim().TryToEnum<EnumArticleStatus>(out var parsedStatus))
+            {
+                return Result<string>.Error(
+                    JsonResource.Validation,
+                    "Status must be Draft, InReview, Published, or Archived.");
+            }
+
             var article = await _db.TblArticles
-                .FirstOrDefaultAsync(a => a.ArticleId == req.ArticleId && !a.IsDeleted, ct);
+                .FirstOrDefaultAsync(a => a.ArticleId == req.ArticleId, ct);
 
             if (article == null)
             {
                 return Result<string>.Error(JsonResource.NotExist, "Article not found.");
             }
 
-            if (req.Status == "Published" && article.Status != "Published")
+            var now = _timeProvider.GetUtcNow();
+            if (parsedStatus == EnumArticleStatus.Published)
             {
-                article.PublishedAt = DateTimeOffset.UtcNow;
-            }
-            else if (req.Status != "Published")
-            {
-                article.PublishedAt = null;
+                article.PublishedAt ??= now;
             }
 
-            article.Status = req.Status;
-            article.IsFeatured = req.IsFeatured;
-            article.IsSpotlight = req.IsSpotlight;
-            article.UpdatedAt = DateTimeOffset.UtcNow;
+            article.Status = parsedStatus.ToDbString();
+            if (req.IsFeatured.HasValue)
+            {
+                article.IsFeatured = req.IsFeatured.Value;
+            }
+            if (req.IsSpotlight.HasValue)
+            {
+                article.IsSpotlight = req.IsSpotlight.Value;
+            }
+            article.UpdatedAt = now;
 
             await _db.SaveChangesAsync(ct);
             return Result<string>.Success("Article status updated successfully.");
         }
         catch (Exception ex)
         {
-            return Result<string>.Error(ex, "ME#999", e => _logger.LogError(e, "Error updating article status"));
+            return Result<string>.Error(ex, JsonResource.Fail, e => _logger.LogError(e, "Error updating article status"));
         }
     }
 
@@ -369,14 +441,14 @@ public sealed class ArticleService
         try
         {
             var article = await _db.TblArticles
-                .FirstOrDefaultAsync(a => a.ArticleId == req.ArticleId && !a.IsDeleted, ct);
+                .FirstOrDefaultAsync(a => a.ArticleId == req.ArticleId, ct);
 
             if (article == null)
             {
                 return Result<string>.Error(JsonResource.NotExist, "Article not found.");
             }
 
-            var now = DateTimeOffset.UtcNow;
+            var now = _timeProvider.GetUtcNow();
             article.IsDeleted = true;
             article.DeletedAt = now;
 
@@ -388,7 +460,7 @@ public sealed class ArticleService
 
             // Also soft-delete associated gallery photos
             var galleryPhotos = await _db.TblArticlePhotos
-                .Where(p => p.ArticleId == article.ArticleId && !p.IsDeleted)
+                .Where(p => p.ArticleId == article.ArticleId)
                 .ToListAsync(ct);
 
             foreach (var photo in galleryPhotos)
@@ -403,19 +475,20 @@ public sealed class ArticleService
         }
         catch (Exception ex)
         {
-            return Result<string>.Error(ex, "ME#999", e => _logger.LogError(e, "Error deleting article"));
+            return Result<string>.Error(ex, JsonResource.Fail, e => _logger.LogError(e, "Error deleting article"));
         }
     }
 
     /// <summary>
-    /// Permanently deletes physical files and database rows for soft-deleted article photos older than the retention window.
+    /// Permanently deletes database rows and physical files for soft-deleted article photos older than the retention window.
+    /// Database rows are committed before physical files are removed so a DB failure cannot orphan live rows.
     /// </summary>
     public async Task<Result<int>> PurgeExpiredPhotosAsync(PurgeExpiredPhotosReqModel req, CancellationToken ct = default)
     {
         try
         {
             var retentionDays = req.RetentionDays > 0 ? req.RetentionDays : 30;
-            var cutoff = DateTimeOffset.UtcNow.AddDays(-retentionDays);
+            var cutoff = _timeProvider.GetUtcNow().AddDays(-retentionDays);
 
             var expiredPhotos = await _db.TblArticlePhotos
                 .IgnoreQueryFilters()
@@ -428,17 +501,35 @@ public sealed class ArticleService
             }
 
             var fileUrls = expiredPhotos.Select(p => p.PhotoUrl).ToList();
-            await _fileStorage.DeletePhotosAsync(fileUrls, ct);
 
             _db.TblArticlePhotos.RemoveRange(expiredPhotos);
             await _db.SaveChangesAsync(ct);
+
+            await _fileStorage.DeletePhotosAsync(fileUrls, ct);
 
             return Result<int>.Success(expiredPhotos.Count);
         }
         catch (Exception ex)
         {
-            return Result<int>.Error(ex, "ME#999", e => _logger.LogError(e, "Error purging expired article photos"));
+            return Result<int>.Error(ex, JsonResource.Fail, e => _logger.LogError(e, "Error purging expired article photos"));
         }
+    }
+
+    private static bool IsSafeCoverPhotoUrl(string? url)
+    {
+        if (string.IsNullOrWhiteSpace(url))
+        {
+            return true;
+        }
+
+        var trimmed = url.Trim();
+        if (trimmed.StartsWith("/uploads/", StringComparison.OrdinalIgnoreCase) && !trimmed.Contains("..", StringComparison.Ordinal))
+        {
+            return true;
+        }
+
+        return Uri.TryCreate(trimmed, UriKind.Absolute, out var uri)
+            && (uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps);
     }
 
     private static bool IsUniqueViolation(DbUpdateException ex)

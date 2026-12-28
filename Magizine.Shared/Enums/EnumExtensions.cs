@@ -47,7 +47,7 @@ public static class EnumExtensions
                 $"{parameterName} was null or empty; expected a {typeof(TEnum).Name} value.");
         }
 
-        if (!Enum.TryParse<TEnum>(value, ignoreCase: true, out var parsed))
+        if (!TryParseDefined(value, out TEnum parsed))
         {
             throw new FormatException(
                 $"'{value}' is not a valid {typeof(TEnum).Name}. "
@@ -63,7 +63,7 @@ public static class EnumExtensions
     /// </summary>
     public static TEnum ToEnumOrDefault<TEnum>(this string? value, TEnum fallback)
         where TEnum : struct, Enum
-        => Enum.TryParse<TEnum>(value, ignoreCase: true, out var parsed) ? parsed : fallback;
+        => TryParseDefined(value, out TEnum parsed) ? parsed : fallback;
 
     /// <summary>
     /// Non-throwing parse, for filtering and query-building where an unknown value should simply
@@ -71,5 +71,24 @@ public static class EnumExtensions
     /// </summary>
     public static bool TryToEnum<TEnum>(this string? value, out TEnum result)
         where TEnum : struct, Enum
-        => Enum.TryParse(value, ignoreCase: true, out result);
+        => TryParseDefined(value, out result);
+
+    private static bool TryParseDefined<TEnum>(string? value, out TEnum parsed)
+        where TEnum : struct, Enum
+    {
+        parsed = default;
+        if (string.IsNullOrWhiteSpace(value))
+        {
+            return false;
+        }
+
+        var trimmed = value.Trim();
+        // Reject raw numeric strings like "999", "-1", or "+0" which Enum.TryParse accepts by default.
+        if (char.IsDigit(trimmed[0]) || trimmed[0] is '-' or '+')
+        {
+            return false;
+        }
+
+        return Enum.TryParse(trimmed, ignoreCase: true, out parsed) && Enum.IsDefined(parsed);
+    }
 }

@@ -1,6 +1,7 @@
 using System.Net;
 using Magizine.Shared.Enums;
 using Magizine.Shared.JsonResources;
+using Microsoft.AspNetCore.Http;
 
 namespace Magizine.Shared.Exceptions;
 
@@ -79,6 +80,23 @@ public static class ErrorMapper
                 EnumRespType.Error,
                 JsonResource.Unauthorized,
                 "Authentication is required to access this resource.",
+                Errors: null,
+                IsExpected: true),
+
+            // Kestrel / ASP.NET Core client payload errors (e.g. malformed body or > 60 MB multipart upload).
+            BadHttpRequestException badRequest when badRequest.StatusCode == StatusCodes.Status413PayloadTooLarge => new ErrorDescriptor(
+                HttpStatusCode.RequestEntityTooLarge,
+                EnumRespType.Error,
+                JsonResource.Validation,
+                "Request payload exceeds the maximum allowed size.",
+                Errors: null,
+                IsExpected: true),
+
+            BadHttpRequestException badRequest when badRequest.StatusCode is >= 400 and < 500 => new ErrorDescriptor(
+                (HttpStatusCode)badRequest.StatusCode,
+                EnumRespType.Error,
+                JsonResource.Validation,
+                "The request body is invalid or malformed.",
                 Errors: null,
                 IsExpected: true),
 

@@ -1,4 +1,6 @@
 using System.Diagnostics;
+using System.Globalization;
+using System.Threading.RateLimiting;
 using Magizine.DataBase;
 using Magizine.Shared.Enums;
 using Magizine.Shared.Exceptions;
@@ -7,9 +9,13 @@ using Magizine.Shared.Security;
 using MagizinePublic.Api.Features.Article;
 using MagizinePublic.Api.Features.ArticleCategory;
 using MagizinePublic.Api.Features.Auth;
+using MagizinePublic.Api.Features.AuthorArticle;
 using MagizinePublic.Api.Features.Bookmark;
 using MagizinePublic.Api.Features.RequestArticle;
+using MagizinePublic.Api.Security;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using Microsoft.Net.Http.Headers;
 using Microsoft.OpenApi;
@@ -34,6 +40,7 @@ public static class FeatureManager
             .AddDatabaseServices()
             .AddCorsServices()
             .AddJwtServices()
+            .AddRateLimiterServices()
             .AddSecurityServices()
             .AddFeatureServices();
 
@@ -119,15 +126,39 @@ public static class FeatureManager
 
                 options.Events = new JwtBearerEvents
                 {
-                    OnTokenValidated = context =>
+                    OnTokenValidated = async context =>
                     {
                         var tokenType = context.Principal?.FindFirst(MagizineClaims.TokenType)?.Value;
                         if (!string.Equals(tokenType, MagizineClaims.AccessTokenType, StringComparison.Ordinal))
                         {
                             context.Fail("Invalid token purpose.");
+                            return;
                         }
 
-                        return Task.CompletedTask;
+                        var readerId = context.Principal?.FindFirst(MagizineClaims.Subject)?.Value;
+                        var sessionId = context.Principal?.FindFirst(MagizineClaims.SessionId)?.Value;
+                        var role = context.Principal?.FindFirst(MagizineClaims.Role)?.Value;
+                        if (string.IsNullOrEmpty(readerId)
+                            || string.IsNullOrEmpty(sessionId)
+                            || !string.Equals(role, MagizineClaims.ReaderRole, StringComparison.Ordinal))
+                        {
+                            context.Fail("Missing reader session.");
+                            return;
+                        }
+
+                        var db = context.HttpContext.RequestServices.GetRequiredService<MagizineDbContext>();
+                        var isValidSession = await db.TblReaders.AsNoTracking()
+                            .AnyAsync(
+                                reader => reader.ReaderId == readerId
+                                          && reader.IsActive
+                                          && reader.RefreshTokenHash != null
+                                          && reader.ActiveSessionId == sessionId,
+                                context.HttpContext.RequestAborted);
+
+                        if (!isValidSession)
+                        {
+                            context.Fail("Reader session is no longer valid.");
+                        }
                     },
 
                     OnChallenge = async context =>
@@ -163,7 +194,17 @@ public static class FeatureManager
                 };
             });
 
-        builder.Services.AddAuthorization();
+        builder.Services.AddAuthorization(options =>
+        {
+            options.AddPolicy(
+                MagizineClaims.ReaderPolicy,
+                policy => policy.RequireRole(MagizineClaims.ReaderRole));
+            options.AddPolicy(
+                MagizineClaims.AuthorDeskPolicy,
+                policy => policy
+                    .RequireRole(MagizineClaims.ReaderRole)
+                    .AddRequirements(new AuthorDeskRequirement()));
+        });
 
         builder.Services.AddOpenApi(options => options.AddDocumentTransformer(
             (document, _, _) =>
@@ -182,6 +223,93 @@ public static class FeatureManager
                 };
                 return Task.CompletedTask;
             }));
+
+        return builder;
+    }
+
+    private static WebApplicationBuilder AddRateLimiterServices(this WebApplicationBuilder builder)
+    {
+        builder.Services.AddRateLimiter(options =>
+        {
+            options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+
+            options.AddPolicy("auth-strict", httpContext =>
+            {
+                var limit = httpContext.RequestServices
+                    .GetRequiredService<IConfiguration>()
+                    .GetValue("RateLimiting:AuthStrictPermitLimit", 10);
+
+                return RateLimitPartition.GetFixedWindowLimiter(
+                    partitionKey: httpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+                    factory: _ => new FixedWindowRateLimiterOptions
+                    {
+                        PermitLimit = Math.Max(1, limit),
+                        Window = TimeSpan.FromMinutes(1),
+                        QueueLimit = 0,
+                        AutoReplenishment = true
+                    });
+            });
+
+            options.AddPolicy("auth-refresh", httpContext =>
+            {
+                var limit = httpContext.RequestServices
+                    .GetRequiredService<IConfiguration>()
+                    .GetValue("RateLimiting:AuthRefreshPermitLimit", 30);
+
+                return RateLimitPartition.GetFixedWindowLimiter(
+                    partitionKey: httpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+                    factory: _ => new FixedWindowRateLimiterOptions
+                    {
+                        PermitLimit = Math.Max(1, limit),
+                        Window = TimeSpan.FromMinutes(1),
+                        QueueLimit = 0,
+                        AutoReplenishment = true
+                    });
+            });
+
+            options.AddPolicy("pitch-submit", httpContext =>
+            {
+                var limit = httpContext.RequestServices
+                    .GetRequiredService<IConfiguration>()
+                    .GetValue("RateLimiting:PitchSubmitPermitLimit", 5);
+
+                return RateLimitPartition.GetFixedWindowLimiter(
+                    partitionKey: httpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+                    factory: _ => new FixedWindowRateLimiterOptions
+                    {
+                        PermitLimit = Math.Max(1, limit),
+                        Window = TimeSpan.FromMinutes(1),
+                        QueueLimit = 0,
+                        AutoReplenishment = true
+                    });
+            });
+
+            options.OnRejected = async (context, cancellationToken) =>
+            {
+                var retryAfterSeconds = 60;
+                if (context.Lease.TryGetMetadata(MetadataName.RetryAfter, out var retryAfter))
+                {
+                    retryAfterSeconds = Math.Max(1, (int)Math.Ceiling(retryAfter.TotalSeconds));
+                }
+
+                context.HttpContext.Response.StatusCode = StatusCodes.Status429TooManyRequests;
+                context.HttpContext.Response.ContentType = "application/json";
+                context.HttpContext.Response.Headers[HeaderNames.RetryAfter] =
+                    retryAfterSeconds.ToString(CultureInfo.InvariantCulture);
+
+                var traceId = Activity.Current?.Id ?? context.HttpContext.TraceIdentifier;
+                await context.HttpContext.Response.WriteAsJsonAsync(
+                    new ErrorEnvelope
+                    {
+                        RespType = EnumRespType.Error,
+                        RespCode = JsonResource.TooManyRequests,
+                        RespDesp = "Too many requests. Please wait a moment and try again.",
+                        TraceId = traceId,
+                        Errors = null
+                    },
+                    cancellationToken);
+            };
+        });
 
         return builder;
     }
@@ -227,7 +355,11 @@ public static class FeatureManager
     {
         builder.Services.AddHttpContextAccessor();
         builder.Services.AddMagizineFileStorage(builder.Configuration);
+        builder.Services.AddScoped<CurrentAuthor>();
+        builder.Services.AddScoped<ICurrentAuthor>(sp => sp.GetRequiredService<CurrentAuthor>());
+        builder.Services.AddScoped<IAuthorizationHandler, AuthorDeskAuthorizationHandler>();
         builder.Services.AddScoped<AuthService>();
+        builder.Services.AddScoped<AuthorArticleService>();
         builder.Services.AddScoped<ArticleCategoryService>();
         builder.Services.AddScoped<ArticleService>();
         builder.Services.AddScoped<BookmarkService>();

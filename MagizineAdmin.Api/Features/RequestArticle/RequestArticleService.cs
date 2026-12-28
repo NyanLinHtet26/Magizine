@@ -1,3 +1,5 @@
+using System.Net;
+using System.Text.RegularExpressions;
 using Magizine.DataBase;
 using Magizine.DataBase.Models;
 using Magizine.Shared.Enums;
@@ -16,42 +18,58 @@ namespace MagizineAdmin.Api.Features.RequestArticle;
 
 public sealed class RequestArticleService
 {
+    private static readonly HashSet<string> HiddenFromAdminReviewQueue = new(StringComparer.OrdinalIgnoreCase)
+    {
+        EnumRequestArticleStatus.Draft.ToDbString(),
+        EnumRequestArticleStatus.Pitched.ToDbString(),
+        EnumRequestArticleStatus.Kept.ToDbString(),
+        EnumRequestArticleStatus.Declined.ToDbString()
+    };
+
     private readonly MagizineDbContext _db;
     private readonly DapperService _dapperService;
     private readonly PasswordHasher _passwordHasher;
+    private readonly IStoryHtmlSanitizer _htmlSanitizer;
     private readonly IHttpContextAccessor _httpContextAccessor;
     private readonly ILogger<RequestArticleService> _logger;
+    private readonly TimeProvider _timeProvider;
 
     private string? AuthorizedAdminId =>
         _httpContextAccessor.HttpContext?.User?.FindFirst(MagizineClaims.Subject)?.Value;
+
+    private string? AuthorizedAdminRole =>
+        _httpContextAccessor.HttpContext?.User?.FindFirst(MagizineClaims.Role)?.Value;
 
     public RequestArticleService(
         MagizineDbContext db,
         DapperService dapperService,
         PasswordHasher passwordHasher,
+        IStoryHtmlSanitizer htmlSanitizer,
         IHttpContextAccessor httpContextAccessor,
-        ILogger<RequestArticleService> logger)
+        ILogger<RequestArticleService> logger,
+        TimeProvider? timeProvider = null)
     {
         _db = db;
         _dapperService = dapperService;
         _passwordHasher = passwordHasher;
+        _htmlSanitizer = htmlSanitizer;
         _httpContextAccessor = httpContextAccessor;
         _logger = logger;
+        _timeProvider = timeProvider ?? TimeProvider.System;
     }
 
     public async Task<Result<PagedResult<RequestArticleResModel>>> GetRequestArticleList(RequestArticleListReqModel req, CancellationToken ct = default)
     {
         try
         {
-            // Drafts are private to Authors and hidden from Admin
-            if (string.Equals(req.Status?.Trim(), EnumRequestArticleStatus.Draft.ToDbString(), StringComparison.OrdinalIgnoreCase))
-            {
-                var emptyPageReq = PageRequest.Create(req.Page, req.PageSize);
-                return Result<PagedResult<RequestArticleResModel>>.Success(
-                    PagedResult<RequestArticleResModel>.Create([], 0, emptyPageReq));
-            }
-
             var pageReq = PageRequest.Create(req.Page, req.PageSize);
+
+            // Drafts and pitch lifecycle states are excluded from the Admin editorial manuscript review queue.
+            if (!string.IsNullOrWhiteSpace(req.Status) && HiddenFromAdminReviewQueue.Contains(req.Status.Trim()))
+            {
+                return Result<PagedResult<RequestArticleResModel>>.Success(
+                    PagedResult<RequestArticleResModel>.Create([], 0, pageReq));
+            }
 
             var parameters = new
             {
@@ -59,7 +77,7 @@ public sealed class RequestArticleService
                 p_category_id = req.ArticleCategoryId,
                 p_author_id = req.AuthorId,
                 p_status = req.Status,
-                p_exclude_draft = true, // STRICT RULE: Hide Author 'Draft' rows from Admin
+                p_exclude_draft = true, // STRICT RULE: Hide Draft, Pitched, Kept, and Declined rows from Admin review queue
                 p_page = pageReq.Page,
                 p_page_size = pageReq.PageSize
             };
@@ -74,7 +92,7 @@ public sealed class RequestArticleService
         }
         catch (Exception ex)
         {
-            return Result<PagedResult<RequestArticleResModel>>.Error(ex, "ME#999", e => _logger.LogError(e, "Error retrieving request article list via Dapper"));
+            return Result<PagedResult<RequestArticleResModel>>.Error(ex, JsonResource.Fail, e => _logger.LogError(e, "Error retrieving request article list via Dapper"));
         }
     }
 
@@ -88,7 +106,7 @@ public sealed class RequestArticleService
                 {
                     p_request_id = req.RequestArticleId,
                     p_author_id = (string?)null,
-                    p_exclude_draft = true // Hide Draft from Admin
+                    p_exclude_draft = true // Hide Draft, Pitched, Kept, Declined from Admin review
                 });
 
             if (requestArticle == null)
@@ -104,7 +122,7 @@ public sealed class RequestArticleService
         }
         catch (Exception ex)
         {
-            return Result<RequestArticleResModel>.Error(ex, "ME#999", e => _logger.LogError(e, "Error retrieving request article via Dapper"));
+            return Result<RequestArticleResModel>.Error(ex, JsonResource.Fail, e => _logger.LogError(e, "Error retrieving request article via Dapper"));
         }
     }
 
@@ -119,9 +137,9 @@ public sealed class RequestArticleService
             }
 
             var request = await _db.TblRequestArticles
-                .FirstOrDefaultAsync(r => r.RequestArticleId == req.RequestArticleId && !r.IsDeleted, ct);
+                .FirstOrDefaultAsync(r => r.RequestArticleId == req.RequestArticleId, ct);
 
-            if (request == null || request.Status == EnumRequestArticleStatus.Draft.ToDbString())
+            if (request == null || HiddenFromAdminReviewQueue.Contains(request.Status))
             {
                 return Result<RequestArticleResModel>.Error(JsonResource.NotExist, "Request Article not found.");
             }
@@ -136,13 +154,30 @@ public sealed class RequestArticleService
                 return Result<RequestArticleResModel>.Error(JsonResource.Validation, $"Only articles in 'Submitted' status can be reviewed (current status: '{request.Status}').");
             }
 
-            var now = DateTimeOffset.UtcNow;
+            if (req.ExpectedUpdatedAt.HasValue && request.UpdatedAt != req.ExpectedUpdatedAt.Value)
+            {
+                return Result<RequestArticleResModel>.Error(
+                    JsonResource.Conflict,
+                    "This story changed while you were reading it. Open it again before deciding.");
+            }
+
+            var now = _timeProvider.GetUtcNow();
+            var isAdmin = string.Equals(AuthorizedAdminRole, MagizineClaims.AdminRole, StringComparison.OrdinalIgnoreCase);
+            var isFeatured = isAdmin && req.IsFeatured;
+            var isSpotlight = isAdmin && req.IsSpotlight;
 
             if (normalizedDecision == EnumRequestArticleStatus.Approved.ToDbString())
             {
+                var sanitizedBody = _htmlSanitizer.Sanitize(request.Body);
+                var useTransaction = _db.Database.IsRelational()
+                    && !string.Equals(_db.Database.ProviderName, "Microsoft.EntityFrameworkCore.InMemory", StringComparison.Ordinal);
+                await using var transaction = useTransaction
+                    ? await _db.Database.BeginTransactionAsync(ct)
+                    : null;
+
                 // 1. Ensure slug is unique in Tbl_Article
                 var slug = request.Slug;
-                var isSlugTaken = await _db.TblArticles.AnyAsync(a => a.Slug == slug && !a.IsDeleted, ct);
+                var isSlugTaken = await _db.TblArticles.AnyAsync(a => a.Slug == slug, ct);
                 if (isSlugTaken)
                 {
                     slug = $"{slug}-{Guid.NewGuid().ToString()[..5]}";
@@ -157,7 +192,7 @@ public sealed class RequestArticleService
                     Title = request.Title,
                     SubTitle = request.SubTitle,
                     Slug = slug,
-                    Body = request.Body,
+                    Body = sanitizedBody,
                     PhotoUrl = request.PhotoUrl,
                     PhotoCaption = request.PhotoCaption,
                     PhotoCredit = request.PhotoCredit,
@@ -165,8 +200,8 @@ public sealed class RequestArticleService
                     AuthorId = request.AuthorId,
                     Status = EnumArticleStatus.Published.ToDbString(),
                     PublishedAt = now,
-                    IsFeatured = req.IsFeatured,
-                    IsSpotlight = req.IsSpotlight,
+                    IsFeatured = isFeatured,
+                    IsSpotlight = isSpotlight,
                     CreatedAt = now
                 };
 
@@ -174,7 +209,7 @@ public sealed class RequestArticleService
 
                 // 3. Link all active gallery photos from Tbl_RequestArticle to the new Tbl_Article
                 var galleryPhotos = await _db.TblArticlePhotos
-                    .Where(p => p.RequestArticleId == request.RequestArticleId && !p.IsDeleted)
+                    .Where(p => p.RequestArticleId == request.RequestArticleId)
                     .ToListAsync(ct);
 
                 foreach (var photo in galleryPhotos)
@@ -184,30 +219,50 @@ public sealed class RequestArticleService
                 }
 
                 // 4. Mark Tbl_RequestArticle as Approved (Locked) and link PublishedArticleId
+                request.Body = sanitizedBody;
                 request.Status = EnumRequestArticleStatus.Approved.ToDbString();
                 request.PublishedArticleId = newArticleId;
-                request.AdminNotes = req.AdminNotes;
+                request.AdminNotes = req.AdminNotes?.Trim();
                 request.ReviewedAt = now;
                 request.ReviewedByAdminId = AuthorizedAdminId;
                 request.UpdatedAt = now;
+
+                try
+                {
+                    await _db.SaveChangesAsync(ct);
+                    if (transaction is not null)
+                    {
+                        await transaction.CommitAsync(ct);
+                    }
+                }
+                catch (DbUpdateException)
+                {
+                    if (transaction is not null)
+                    {
+                        await transaction.RollbackAsync(ct);
+                    }
+                    return Result<RequestArticleResModel>.Error(
+                        JsonResource.Conflict,
+                        "This story could not be published due to a concurrent update. Please refresh and try again.");
+                }
             }
             else
             {
                 // Rejected
                 request.Status = EnumRequestArticleStatus.Rejected.ToDbString();
-                request.AdminNotes = req.AdminNotes;
+                request.AdminNotes = req.AdminNotes?.Trim();
                 request.ReviewedAt = now;
                 request.ReviewedByAdminId = AuthorizedAdminId;
                 request.UpdatedAt = now;
-            }
 
-            await _db.SaveChangesAsync(ct);
+                await _db.SaveChangesAsync(ct);
+            }
 
             return await GetRequestArticleById(new RequestArticleDetailReqModel { RequestArticleId = request.RequestArticleId }, ct);
         }
         catch (Exception ex)
         {
-            return Result<RequestArticleResModel>.Error(ex, "ME#999", e => _logger.LogError(e, "Error reviewing request article"));
+            return Result<RequestArticleResModel>.Error(ex, JsonResource.Fail, e => _logger.LogError(e, "Error reviewing request article"));
         }
     }
 
@@ -215,6 +270,8 @@ public sealed class RequestArticleService
     {
         try
         {
+            var pitchedStatus = EnumRequestArticleStatus.Pitched.ToDbString();
+
             var pitches = await _db.TblRequestArticles
                 .AsNoTracking()
                 .Where(pitch => pitch.ReaderId != null)
@@ -257,7 +314,10 @@ public sealed class RequestArticleService
                         {
                             RequestArticleId = pitch.RequestArticleId,
                             Title = pitch.Title,
-                            Body = pitch.Body,
+                            // Never expose private Author Draft bodies to staff before submission.
+                            Body = string.Equals(pitch.Status, pitchedStatus, StringComparison.OrdinalIgnoreCase)
+                                ? pitch.Body
+                                : null,
                             CategoryName = pitch.CategoryName,
                             Status = pitch.Status,
                             CreatedAt = pitch.CreatedAt
@@ -273,7 +333,7 @@ public sealed class RequestArticleService
         {
             return Result<List<WritingAccountResModel>>.Error(
                 ex,
-                "ME#999",
+                JsonResource.Fail,
                 e => _logger.LogError(e, "Error listing writing requests"));
         }
     }
@@ -287,14 +347,14 @@ public sealed class RequestArticleService
             var decline = string.Equals(decision, "Decline", StringComparison.OrdinalIgnoreCase);
             if (!open && !decline)
             {
-                return Result<string>.Error("ME#400", "Choose open writing or decline.");
+                return Result<string>.Error(JsonResource.Validation, "Choose open writing or decline.");
             }
 
             var reader = await _db.TblReaders
                 .FirstOrDefaultAsync(item => item.ReaderId == req.ReaderId && item.IsActive, ct);
             if (reader is null)
             {
-                return Result<string>.Error("ME#400", "That magazine account could not be found.");
+                return Result<string>.Error(JsonResource.Validation, "That magazine account could not be found.");
             }
 
             var waiting = await _db.TblRequestArticles
@@ -305,15 +365,15 @@ public sealed class RequestArticleService
 
             if (waiting.Count == 0)
             {
-                return Result<string>.Error("ME#400", "This account has no pitch waiting.");
+                return Result<string>.Error(JsonResource.Validation, "This account has no pitch waiting.");
             }
 
-            var now = DateTimeOffset.UtcNow;
+            var now = _timeProvider.GetUtcNow();
             if (decline)
             {
                 foreach (var pitch in waiting)
                 {
-                    pitch.Status = EnumRequestArticleStatus.Rejected.ToDbString();
+                    pitch.Status = EnumRequestArticleStatus.Declined.ToDbString();
                     pitch.AdminNotes = "The desk declined this request to write.";
                     pitch.ReviewedAt = now;
                     pitch.ReviewedByAdminId = AuthorizedAdminId;
@@ -327,17 +387,18 @@ public sealed class RequestArticleService
             var chosen = waiting.FirstOrDefault(pitch => pitch.RequestArticleId == req.RequestArticleId);
             if (chosen is null)
             {
-                return Result<string>.Error("ME#400", "Choose one of this account's pitches.");
+                return Result<string>.Error(JsonResource.Validation, "Choose one of this account's pitches.");
             }
 
-            var author = await EnsureWritingAuthorAsync(reader, ct);
+            var (author, errorCode, errorMessage) = await EnsureWritingAuthorAsync(reader, now, ct);
             if (author is null)
             {
-                return Result<string>.Error("ME#409",
-                    "An author profile already uses this email. Verify both accounts before linking their IDs.");
+                return Result<string>.Error(errorCode ?? JsonResource.Conflict, errorMessage ?? "Unable to open writing desk.");
             }
+
             chosen.AuthorId = author.AuthorId;
             chosen.Status = EnumRequestArticleStatus.Draft.ToDbString();
+            chosen.SubTitle = null;
             chosen.Body = PlainPitch(chosen.Body);
             chosen.UpdatedAt = now;
 
@@ -360,25 +421,38 @@ public sealed class RequestArticleService
         }
         catch (Exception ex)
         {
-            return Result<string>.Error(ex, "ME#999", e => _logger.LogError(e, "Error opening writing from a pitch"));
+            return Result<string>.Error(ex, JsonResource.Fail, e => _logger.LogError(e, "Error opening writing from a pitch"));
         }
     }
 
-    private async Task<TblAuthor?> EnsureWritingAuthorAsync(TblReader reader, CancellationToken ct)
+    private async Task<(TblAuthor? Author, string? ErrorCode, string? ErrorMessage)> EnsureWritingAuthorAsync(
+        TblReader reader,
+        DateTimeOffset now,
+        CancellationToken ct)
     {
         var email = reader.Email.Trim().ToLowerInvariant();
         var existing = await _db.TblAuthors.FirstOrDefaultAsync(author => author.ReaderId == reader.ReaderId, ct);
         if (existing is not null)
         {
+            if (!existing.IsActive)
+            {
+                return (
+                    null,
+                    JsonResource.Validation,
+                    "This author is paused. An Administrator must reactivate them first.");
+            }
+
             existing.IsApproved = true;
-            existing.IsActive = true;
-            existing.UpdatedAt = DateTimeOffset.UtcNow;
-            return existing;
+            existing.UpdatedAt = now;
+            return (existing, null, null);
         }
 
         if (await _db.TblAuthors.AnyAsync(author => author.Email == email, ct))
         {
-            return null;
+            return (
+                null,
+                JsonResource.Conflict,
+                "An author profile already uses this email. Verify both accounts before linking their IDs.");
         }
 
         var slug = Slugify($"{reader.FirstName} {reader.LastName}");
@@ -399,10 +473,10 @@ public sealed class RequestArticleService
             Slug = slug,
             IsApproved = true,
             IsActive = true,
-            CreatedAt = DateTimeOffset.UtcNow
+            CreatedAt = now
         };
         _db.TblAuthors.Add(author);
-        return author;
+        return (author, null, null);
     }
 
     private static string PlainPitch(string? body)
@@ -412,9 +486,19 @@ public sealed class RequestArticleService
             return "";
         }
 
-        var withoutTags = System.Text.RegularExpressions.Regex.Replace(body, "<[^>]+>", " ");
-        var decoded = System.Net.WebUtility.HtmlDecode(withoutTags);
-        return System.Text.RegularExpressions.Regex.Replace(decoded, @"\s+", " ").Trim();
+        var withBreaks = Regex.Replace(body, @"<br\s*/?>", "\n", RegexOptions.IgnoreCase);
+        withBreaks = Regex.Replace(withBreaks, @"</(p|div|li|h[1-6]|blockquote)>", "\n\n", RegexOptions.IgnoreCase);
+        var withoutTags = Regex.Replace(withBreaks, "<[^>]+>", " ");
+        var decoded = WebUtility.HtmlDecode(withoutTags)
+            .Replace("\r\n", "\n")
+            .Replace('\r', '\n');
+
+        var lines = decoded
+            .Split('\n')
+            .Select(line => Regex.Replace(line, @"[ \t]+", " ").Trim());
+
+        var joined = string.Join('\n', lines);
+        return Regex.Replace(joined, @"\n{3,}", "\n\n").Trim();
     }
 
     private static string Slugify(string input)

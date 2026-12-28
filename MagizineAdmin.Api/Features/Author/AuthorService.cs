@@ -20,6 +20,7 @@ public sealed class AuthorService
     private readonly PasswordHasher _passwordHasher;
     private readonly IHttpContextAccessor _httpContextAccessor;
     private readonly ILogger<AuthorService> _logger;
+    private readonly TimeProvider _timeProvider;
 
     private string? AuthorizedAdminId =>
         _httpContextAccessor.HttpContext?.User?.FindFirst(MagizineClaims.Subject)?.Value;
@@ -29,13 +30,15 @@ public sealed class AuthorService
         DapperService dapperService,
         PasswordHasher passwordHasher,
         IHttpContextAccessor httpContextAccessor,
-        ILogger<AuthorService> logger)
+        ILogger<AuthorService> logger,
+        TimeProvider? timeProvider = null)
     {
         _db = db;
         _dapperService = dapperService;
         _passwordHasher = passwordHasher;
         _httpContextAccessor = httpContextAccessor;
         _logger = logger;
+        _timeProvider = timeProvider ?? TimeProvider.System;
     }
 
     public async Task<Result<PagedResult<AuthorResModel>>> GetAuthorList(AuthorListReqModel req, CancellationToken ct = default)
@@ -43,7 +46,7 @@ public sealed class AuthorService
         try
         {
             var pageReq = PageRequest.Create(req.Page, req.PageSize);
-            
+
             var parameters = new
             {
                 p_search_keyword = req.SearchKeyword,
@@ -54,16 +57,16 @@ public sealed class AuthorService
             };
 
             var paged = await _dapperService.GetPagedListAsync<AuthorResModel>(
-                "fn_get_author_list", 
-                parameters, 
-                "AuthorId", 
+                "fn_get_author_list",
+                parameters,
+                "AuthorId",
                 pageReq);
 
             return Result<PagedResult<AuthorResModel>>.Success(paged);
         }
         catch (Exception ex)
         {
-            return Result<PagedResult<AuthorResModel>>.Error(ex, "ME#999", e => _logger.LogError(e, "Error retrieving author list via Dapper"));
+            return Result<PagedResult<AuthorResModel>>.Error(ex, JsonResource.Fail, e => _logger.LogError(e, "Error retrieving author list via Dapper"));
         }
     }
 
@@ -72,7 +75,7 @@ public sealed class AuthorService
         try
         {
             var author = await _dapperService.GetFirstOrDefaultAsync<AuthorResModel>(
-                "fn_get_author_by_id", 
+                "fn_get_author_by_id",
                 new { p_author_id = req.AuthorId });
 
             if (author == null)
@@ -84,7 +87,7 @@ public sealed class AuthorService
         }
         catch (Exception ex)
         {
-            return Result<AuthorResModel>.Error(ex, "ME#999", e => _logger.LogError(e, "Error retrieving author via Dapper"));
+            return Result<AuthorResModel>.Error(ex, JsonResource.Fail, e => _logger.LogError(e, "Error retrieving author via Dapper"));
         }
     }
 
@@ -92,36 +95,88 @@ public sealed class AuthorService
     {
         try
         {
-            var isEmailTaken = await _db.TblAuthors.AnyAsync(a => a.Email.ToLower() == req.Email.ToLower() && !a.IsDeleted, ct);
+            if (System.Text.Encoding.UTF8.GetByteCount(req.Password) > PasswordHasher.MaxPasswordBytes)
+            {
+                return Result<AuthorResModel>.Error(
+                    JsonResource.Validation,
+                    $"Password may not exceed {PasswordHasher.MaxPasswordBytes} bytes.");
+            }
+
+            var email = req.Email.Trim().ToLowerInvariant();
+            var isEmailTaken = await _db.TblAuthors.AnyAsync(a => a.Email == email, ct);
             if (isEmailTaken)
             {
                 return Result<AuthorResModel>.Error(JsonResource.Validation, "Email is already in use.");
             }
 
+            string? linkedReaderId = null;
+            if (!string.IsNullOrWhiteSpace(req.ReaderId))
+            {
+                var requestedReaderId = req.ReaderId.Trim();
+                var readerExists = await _db.TblReaders
+                    .AnyAsync(r => r.ReaderId == requestedReaderId && r.IsActive, ct);
+                if (!readerExists)
+                {
+                    return Result<AuthorResModel>.Error(
+                        JsonResource.Validation,
+                        "Selected reader account was not found or is inactive.");
+                }
+
+                var readerAlreadyLinked = await _db.TblAuthors
+                    .AnyAsync(a => a.ReaderId == requestedReaderId, ct);
+                if (readerAlreadyLinked)
+                {
+                    return Result<AuthorResModel>.Error(
+                        JsonResource.Conflict,
+                        "That magazine account is already linked to another author.");
+                }
+
+                linkedReaderId = requestedReaderId;
+            }
+            else
+            {
+                var matchingReader = await _db.TblReaders
+                    .AsNoTracking()
+                    .Where(r => r.Email == email && r.IsActive)
+                    .Select(r => r.ReaderId)
+                    .FirstOrDefaultAsync(ct);
+
+                if (matchingReader is not null)
+                {
+                    var alreadyLinked = await _db.TblAuthors
+                        .AnyAsync(a => a.ReaderId == matchingReader, ct);
+                    if (!alreadyLinked)
+                    {
+                        linkedReaderId = matchingReader;
+                    }
+                }
+            }
+
             var slug = Slugify($"{req.FirstName} {req.LastName}");
-            var isSlugTaken = await _db.TblAuthors.AnyAsync(a => a.Slug == slug && !a.IsDeleted, ct);
+            var isSlugTaken = await _db.TblAuthors.AnyAsync(a => a.Slug == slug, ct);
             if (isSlugTaken)
             {
-                slug = $"{slug}-{Guid.NewGuid().ToString().Substring(0, 5)}";
+                slug = $"{slug}-{Guid.NewGuid().ToString()[..5]}";
             }
 
             var author = new TblAuthor
             {
                 AuthorId = Ulid.NewUlid().ToString(),
+                ReaderId = linkedReaderId,
                 FirstName = req.FirstName.Trim(),
                 LastName = req.LastName.Trim(),
-                Email = req.Email.Trim().ToLower(),
+                Email = email,
                 PasswordHash = _passwordHasher.Hash(req.Password),
-                Title = req.Title,
-                Bio = req.Bio,
-                PhotoUrl = req.PhotoUrl,
-                InstagramUrl = req.InstagramUrl,
-                TwitterUrl = req.TwitterUrl,
-                WebsiteUrl = req.WebsiteUrl,
+                Title = req.Title?.Trim(),
+                Bio = req.Bio?.Trim(),
+                PhotoUrl = req.PhotoUrl?.Trim(),
+                InstagramUrl = req.InstagramUrl?.Trim(),
+                TwitterUrl = req.TwitterUrl?.Trim(),
+                WebsiteUrl = req.WebsiteUrl?.Trim(),
                 Slug = slug,
                 IsApproved = true, // Auto-approve if created by admin
                 IsActive = true,
-                CreatedAt = DateTime.UtcNow
+                CreatedAt = _timeProvider.GetUtcNow()
             };
 
             _db.TblAuthors.Add(author);
@@ -131,11 +186,11 @@ public sealed class AuthorService
         }
         catch (DbUpdateException ex) when (IsUniqueViolation(ex))
         {
-            return Result<AuthorResModel>.Error(JsonResource.Validation, "An author with this email or slug already exists.");
+            return Result<AuthorResModel>.Error(JsonResource.Validation, "An author with this email, slug, or linked account already exists.");
         }
         catch (Exception ex)
         {
-            return Result<AuthorResModel>.Error(ex, "ME#999", e => _logger.LogError(e, "Error creating author"));
+            return Result<AuthorResModel>.Error(ex, JsonResource.Fail, e => _logger.LogError(e, "Error creating author"));
         }
     }
 
@@ -144,16 +199,18 @@ public sealed class AuthorService
         try
         {
             var author = await _db.TblAuthors
-                .FirstOrDefaultAsync(a => a.AuthorId == req.AuthorId && !a.IsDeleted, ct);
+                .FirstOrDefaultAsync(a => a.AuthorId == req.AuthorId, ct);
 
             if (author == null)
             {
                 return Result<AuthorResModel>.Error(JsonResource.NotExist, "Author not found.");
             }
 
-            if (author.Email.ToLower() != req.Email.ToLower())
+            var email = req.Email.Trim().ToLowerInvariant();
+            if (!string.Equals(author.Email, email, StringComparison.OrdinalIgnoreCase))
             {
-                var isEmailTaken = await _db.TblAuthors.AnyAsync(a => a.Email.ToLower() == req.Email.ToLower() && !a.IsDeleted, ct);
+                var isEmailTaken = await _db.TblAuthors
+                    .AnyAsync(a => a.AuthorId != author.AuthorId && a.Email == email, ct);
                 if (isEmailTaken)
                 {
                     return Result<AuthorResModel>.Error(JsonResource.Validation, "Email is already in use.");
@@ -162,14 +219,14 @@ public sealed class AuthorService
 
             author.FirstName = req.FirstName.Trim();
             author.LastName = req.LastName.Trim();
-            author.Email = req.Email.Trim().ToLower();
-            author.Title = req.Title;
-            author.Bio = req.Bio;
-            author.PhotoUrl = req.PhotoUrl;
-            author.InstagramUrl = req.InstagramUrl;
-            author.TwitterUrl = req.TwitterUrl;
-            author.WebsiteUrl = req.WebsiteUrl;
-            author.UpdatedAt = DateTime.UtcNow;
+            author.Email = email;
+            author.Title = req.Title?.Trim();
+            author.Bio = req.Bio?.Trim();
+            author.PhotoUrl = req.PhotoUrl?.Trim();
+            author.InstagramUrl = req.InstagramUrl?.Trim();
+            author.TwitterUrl = req.TwitterUrl?.Trim();
+            author.WebsiteUrl = req.WebsiteUrl?.Trim();
+            author.UpdatedAt = _timeProvider.GetUtcNow();
 
             await _db.SaveChangesAsync(ct);
 
@@ -181,7 +238,7 @@ public sealed class AuthorService
         }
         catch (Exception ex)
         {
-            return Result<AuthorResModel>.Error(ex, "ME#999", e => _logger.LogError(e, "Error updating author"));
+            return Result<AuthorResModel>.Error(ex, JsonResource.Fail, e => _logger.LogError(e, "Error updating author"));
         }
     }
 
@@ -190,7 +247,7 @@ public sealed class AuthorService
         try
         {
             var author = await _db.TblAuthors
-                .FirstOrDefaultAsync(a => a.AuthorId == req.AuthorId && !a.IsDeleted, ct);
+                .FirstOrDefaultAsync(a => a.AuthorId == req.AuthorId, ct);
 
             if (author == null)
             {
@@ -199,14 +256,80 @@ public sealed class AuthorService
 
             author.IsApproved = req.IsApproved;
             author.IsActive = req.IsActive;
-            author.UpdatedAt = DateTime.UtcNow;
+            if (!req.IsActive || !req.IsApproved)
+            {
+                author.RefreshTokenHash = null;
+                author.RefreshTokenExpiresAt = null;
+                author.PreviousRefreshTokenHash = null;
+                author.PreviousRefreshTokenExpiresAt = null;
+            }
+            author.UpdatedAt = _timeProvider.GetUtcNow();
 
             await _db.SaveChangesAsync(ct);
             return Result<string>.Success("Author status updated successfully.");
         }
         catch (Exception ex)
         {
-            return Result<string>.Error(ex, "ME#999", e => _logger.LogError(e, "Error updating author status"));
+            return Result<string>.Error(ex, JsonResource.Fail, e => _logger.LogError(e, "Error updating author status"));
+        }
+    }
+
+    public async Task<Result<string>> LinkReaderAsync(LinkAuthorReaderReqModel req, CancellationToken ct = default)
+    {
+        try
+        {
+            var authorId = req.AuthorId.Trim();
+            var readerId = req.ReaderId.Trim();
+
+            var author = await _db.TblAuthors
+                .FirstOrDefaultAsync(a => a.AuthorId == authorId, ct);
+            if (author is null)
+            {
+                return Result<string>.Error(JsonResource.NotExist, "Author not found.");
+            }
+
+            var reader = await _db.TblReaders
+                .AsNoTracking()
+                .FirstOrDefaultAsync(r => r.ReaderId == readerId && r.IsActive, ct);
+            if (reader is null)
+            {
+                return Result<string>.Error(JsonResource.NotExist, "Active magazine account not found.");
+            }
+
+            if (string.Equals(author.ReaderId, reader.ReaderId, StringComparison.Ordinal))
+            {
+                return Result<string>.Success("Author profile is already linked to this magazine account.");
+            }
+
+            if (!string.IsNullOrWhiteSpace(author.ReaderId))
+            {
+                return Result<string>.Error(
+                    JsonResource.Conflict,
+                    "This author profile is already linked to another magazine account.");
+            }
+
+            var readerLinkedElsewhere = await _db.TblAuthors
+                .AnyAsync(a => a.AuthorId != author.AuthorId && a.ReaderId == reader.ReaderId, ct);
+            if (readerLinkedElsewhere)
+            {
+                return Result<string>.Error(
+                    JsonResource.Conflict,
+                    "This magazine account is already linked to another author profile.");
+            }
+
+            author.ReaderId = reader.ReaderId;
+            author.UpdatedAt = _timeProvider.GetUtcNow();
+
+            await _db.SaveChangesAsync(ct);
+            return Result<string>.Success("Author profile linked to magazine account successfully.");
+        }
+        catch (DbUpdateException ex) when (IsUniqueViolation(ex))
+        {
+            return Result<string>.Error(JsonResource.Conflict, "This magazine account is already linked to another author profile.");
+        }
+        catch (Exception ex)
+        {
+            return Result<string>.Error(ex, JsonResource.Fail, e => _logger.LogError(e, "Error linking author to reader"));
         }
     }
 
@@ -215,16 +338,21 @@ public sealed class AuthorService
         try
         {
             var author = await _db.TblAuthors
-                .FirstOrDefaultAsync(a => a.AuthorId == req.AuthorId && !a.IsDeleted, ct);
+                .FirstOrDefaultAsync(a => a.AuthorId == req.AuthorId, ct);
 
             if (author == null)
             {
                 return Result<string>.Error(JsonResource.NotExist, "Author not found.");
             }
 
+            var now = _timeProvider.GetUtcNow();
             author.IsDeleted = true;
-            author.DeletedAt = DateTime.UtcNow;
-            
+            author.DeletedAt = now;
+            author.RefreshTokenHash = null;
+            author.RefreshTokenExpiresAt = null;
+            author.PreviousRefreshTokenHash = null;
+            author.PreviousRefreshTokenExpiresAt = null;
+
             var adminId = AuthorizedAdminId;
             if (!string.IsNullOrWhiteSpace(adminId))
             {
@@ -236,7 +364,7 @@ public sealed class AuthorService
         }
         catch (Exception ex)
         {
-            return Result<string>.Error(ex, "ME#999", e => _logger.LogError(e, "Error deleting author"));
+            return Result<string>.Error(ex, JsonResource.Fail, e => _logger.LogError(e, "Error deleting author"));
         }
     }
 

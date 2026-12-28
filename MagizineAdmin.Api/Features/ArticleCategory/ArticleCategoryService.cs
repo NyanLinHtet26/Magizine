@@ -13,23 +13,26 @@ using Microsoft.Extensions.Logging;
 
 namespace MagizineAdmin.Api.Features.ArticleCategory;
 
-public class ArticleCategoryService
+public sealed class ArticleCategoryService
 {
     private readonly MagizineDbContext _db;
     private readonly DapperService _dapperService;
     private readonly ILogger<ArticleCategoryService> _logger;
     private readonly IHttpContextAccessor _httpContextAccessor;
+    private readonly TimeProvider _timeProvider;
 
     public ArticleCategoryService(
         MagizineDbContext db,
         DapperService dapperService,
         ILogger<ArticleCategoryService> logger,
-        IHttpContextAccessor httpContextAccessor)
+        IHttpContextAccessor httpContextAccessor,
+        TimeProvider? timeProvider = null)
     {
         _db = db;
         _dapperService = dapperService;
         _logger = logger;
         _httpContextAccessor = httpContextAccessor;
+        _timeProvider = timeProvider ?? TimeProvider.System;
     }
 
     private string? AuthorizedAdminId => _httpContextAccessor.HttpContext?.User?.FindFirst(MagizineClaims.Subject)?.Value;
@@ -38,25 +41,26 @@ public class ArticleCategoryService
     {
         try
         {
+            var pageReq = PageRequest.Create(reqModel.Page, reqModel.PageSize);
             var parameters = new
             {
                 p_search_keyword = (string?)null, // PageRequest doesn't have search keyword
                 p_is_active = (bool?)null,
-                p_page = reqModel.Page,
-                p_page_size = reqModel.PageSize
+                p_page = pageReq.Page,
+                p_page_size = pageReq.PageSize
             };
 
             var paged = await _dapperService.GetPagedListAsync<ArticleCategoryResModel>(
-                "fn_get_article_category_list", 
-                parameters, 
-                "ArticleCategoryId", 
-                reqModel);
+                "fn_get_article_category_list",
+                parameters,
+                "ArticleCategoryId",
+                pageReq);
 
             return Result<PagedResult<ArticleCategoryResModel>>.Success(paged);
         }
         catch (Exception ex)
         {
-            return Result<PagedResult<ArticleCategoryResModel>>.Error(ex, "ME#999", e => _logger.LogError(e, "Error retrieving list"));
+            return Result<PagedResult<ArticleCategoryResModel>>.Error(ex, JsonResource.Fail, e => _logger.LogError(e, "Error retrieving list"));
         }
     }
 
@@ -65,7 +69,7 @@ public class ArticleCategoryService
         try
         {
             var category = await _dapperService.GetFirstOrDefaultAsync<ArticleCategoryResModel>(
-                "fn_get_article_category_by_id", 
+                "fn_get_article_category_by_id",
                 new { p_category_id = reqModel.ArticleCategoryId });
 
             if (category == null)
@@ -77,7 +81,7 @@ public class ArticleCategoryService
         }
         catch (Exception ex)
         {
-            return Result<ArticleCategoryResModel>.Error(ex, "ME#999", e => _logger.LogError(e, "Error"));
+            return Result<ArticleCategoryResModel>.Error(ex, JsonResource.Fail, e => _logger.LogError(e, "Error retrieving category by ID"));
         }
     }
 
@@ -85,12 +89,13 @@ public class ArticleCategoryService
     {
         try
         {
-            var slug = string.IsNullOrWhiteSpace(req.Slug) ? Slugify(req.Name) : req.Slug;
+            var name = req.Name.Trim();
+            var slug = string.IsNullOrWhiteSpace(req.Slug) ? Slugify(name) : req.Slug.Trim();
             if (slug.Length > 30) slug = slug[..30].TrimEnd('-');
 
             #region Validation
             var isDuplicateNameOrSlug = await _db.TblArticleCategories
-                .AnyAsync(c => c.Name == req.Name || c.Slug == slug, ct);
+                .AnyAsync(c => c.Name == name || c.Slug == slug, ct);
             if (isDuplicateNameOrSlug)
             {
                 return Result<ArticleCategoryResModel>.Error(JsonResource.Validation, "A category with the same Name or Slug already exists.");
@@ -107,11 +112,11 @@ public class ArticleCategoryService
             var category = new TblArticleCategory
             {
                 ArticleCategoryId = Ulid.NewUlid().ToString(),
-                Name = req.Name,
+                Name = name,
                 Slug = slug,
-                Description = req.Description,
+                Description = req.Description?.Trim(),
                 SortOrder = req.SortOrder,
-                CreatedAt = DateTime.UtcNow
+                CreatedAt = _timeProvider.GetUtcNow()
             };
 
             _db.TblArticleCategories.Add(category);
@@ -140,7 +145,7 @@ public class ArticleCategoryService
         }
         catch (Exception ex)
         {
-            return Result<ArticleCategoryResModel>.Error(ex, "ME#999", e => _logger.LogError(e, "Error"));
+            return Result<ArticleCategoryResModel>.Error(ex, JsonResource.Fail, e => _logger.LogError(e, "Error creating category"));
         }
     }
 
@@ -156,14 +161,29 @@ public class ArticleCategoryService
                 return Result<ArticleCategoryResModel>.Error(JsonResource.NotExist, "Category not found.");
             }
 
-            var slug = string.IsNullOrWhiteSpace(req.Slug) ? Slugify(req.Name) : req.Slug;
+            var name = req.Name.Trim();
+            var slug = string.IsNullOrWhiteSpace(req.Slug) ? Slugify(name) : req.Slug.Trim();
             if (slug.Length > 30) slug = slug[..30].TrimEnd('-');
 
-            category.Name = req.Name;
+            var isDuplicateNameOrSlug = await _db.TblArticleCategories
+                .AnyAsync(c => c.ArticleCategoryId != category.ArticleCategoryId && (c.Name == name || c.Slug == slug), ct);
+            if (isDuplicateNameOrSlug)
+            {
+                return Result<ArticleCategoryResModel>.Error(JsonResource.Validation, "A category with the same Name or Slug already exists.");
+            }
+
+            var isDuplicateSortOrder = await _db.TblArticleCategories
+                .AnyAsync(c => c.ArticleCategoryId != category.ArticleCategoryId && c.SortOrder == req.SortOrder, ct);
+            if (isDuplicateSortOrder)
+            {
+                return Result<ArticleCategoryResModel>.Error(JsonResource.Validation, "A category with this Sort Order already exists.");
+            }
+
+            category.Name = name;
             category.Slug = slug;
-            category.Description = req.Description;
+            category.Description = req.Description?.Trim();
             category.SortOrder = req.SortOrder;
-            category.UpdatedAt = DateTime.UtcNow;
+            category.UpdatedAt = _timeProvider.GetUtcNow();
 
             try
             {
@@ -189,7 +209,7 @@ public class ArticleCategoryService
         }
         catch (Exception ex)
         {
-            return Result<ArticleCategoryResModel>.Error(ex, "ME#999", e => _logger.LogError(e, "Error"));
+            return Result<ArticleCategoryResModel>.Error(ex, JsonResource.Fail, e => _logger.LogError(e, "Error updating category"));
         }
     }
 
@@ -206,8 +226,8 @@ public class ArticleCategoryService
             }
 
             category.IsDeleted = true;
-            category.DeletedAt = DateTime.UtcNow;
-            
+            category.DeletedAt = _timeProvider.GetUtcNow();
+
             var adminId = AuthorizedAdminId;
             if (!string.IsNullOrWhiteSpace(adminId))
             {
@@ -215,12 +235,12 @@ public class ArticleCategoryService
             }
 
             await _db.SaveChangesAsync(ct);
-            
+
             return Result<string>.Success("Category deleted successfully.");
         }
         catch (Exception ex)
         {
-            return Result<string>.Error(ex, "ME#999", e => _logger.LogError(e, "Error"));
+            return Result<string>.Error(ex, JsonResource.Fail, e => _logger.LogError(e, "Error deleting category"));
         }
     }
 

@@ -9,26 +9,17 @@
 **L'ÉDITION** is an enterprise-grade digital magazine and journalistic publishing platform designed to power modern online publications. It delivers high-throughput content delivery for readers, a streamlined editorial workflow for staff authors and freelance contributors, and a governance back-office for publication administrators.
 
 ### 1.2 Target Personas & API Boundaries
-The backend is architected as three dedicated API gateways sharing unified data and core domain packages:
+The backend is architected as two dedicated API gateways sharing unified data and core domain packages:
 
-1. **Public Readers (`MagizinePublic.Api`)**
+1. **Public Readers & Contributing Authors (`MagizinePublic.Api` — Port `5080`)**
    - Read published articles with full pagination, search, category filtering, spotlight, and featured curation.
-   - Access articles and categories by SEO-friendly slugs.
-   - Unauthenticated freelance pitch submission (`RequestArticle`): freelance writers can submit pitches directly to the editorial team.
-   - High-throughput, read-heavy, low-latency traffic.
+   - Unified Reader account (`Tbl_Reader`) for bookmarks and story pitches (`Reader` policy).
+   - Policy-guarded Author Desk (`/api/public/author/article/*`, `AuthorDesk` policy via `Tbl_Author.ReaderId`) so commissioned readers draft, upload photos, and submit manuscripts without a separate author login.
 
-2. **Contributing Authors & Journalists (`MagizineAuthor.Api`)**
-   - Author workspace to create and manage personal drafts.
-   - Automatic slug generation with collision resistance.
-   - Submit drafted or rejected articles for editorial review (`Pending` status).
-   - Strict author isolation: authors can only view, edit, or submit articles where `AuthorId` matches their authenticated identity.
-
-3. **Editorial & Platform Administrators (`MagizineAdmin.Api`)**
-   - Full publication governance, article review, publishing lifecycle (`Draft`, `Pending`, `Reviewing`, `Published`, `Rejected`, `Archived`).
-   - Category management (create, update, sort order, activate/deactivate, soft delete).
-   - Author profile management and status controls (`Active`, `Suspended`, `Banned`).
-   - Pitch review workflow: approve pitches or reject them with feedback notes.
-   - Audit logging: all deletions and reviews record `DeletedByAdminId` and `ProcessedByAdminId`.
+2. **Editorial & Platform Staff (`MagizineAdmin.Api` — Port `5024`)**
+   - Two-role editorial governance (`Admin` and `Editor`) enforced via `Staff` and `AdminOnly` policies.
+   - `Staff` (`Admin` + `Editor`): pitch triage, manuscript review, article/category listing & details.
+   - `AdminOnly` (`Admin` only): direct article publishing/curation, category CRUD, author onboarding/linking/status, and expired photo cleanup.
 
 ### 1.3 Out-of-Scope / Future Iterations
 - Native newsletter mail-blaster daemon (entity and opt-in ready).
@@ -246,15 +237,16 @@ MagizineBlog/
 | `GET` | `/api/public/article-category/{slug}` | Get category detail by slug | None | Route: `{slug}` | `Result<ArticleCategoryResModel>` |
 | `POST` | `/api/public/requestarticle/submit` | Submit an unsolicited article pitch | None | `CreateRequestArticleReqModel` | `Result<string>` |
 
-### 5.2 Author API (`MagizineAuthor.Api` — Port 5267)
+### 5.2 Author Desk Routes on `MagizinePublic.Api` (Port 5080 — `AuthorDesk` Policy)
 | Method | Route | Description | Auth | Request Body | Response Type |
 |---|---|---|---|---|---|
-| `POST` | `/api/author/article/List` | Get logged-in author's articles | Author | `ArticleListReqModel` | `Result<PagedResult<ArticleResModel>>` |
-| `POST` | `/api/author/article/Detail` | Get author's article by ID | Author | `ArticleDetailReqModel` | `Result<ArticleResModel>` |
-| `POST` | `/api/author/article/Create` | Create a new article draft | Author | `CreateArticleReqModel` | `Result<ArticleResModel>` |
-| `POST` | `/api/author/article/Update` | Update existing draft | Author | `UpdateArticleReqModel` | `Result<ArticleResModel>` |
-| `POST` | `/api/author/article/SubmitForReview` | Transition draft/rejected to `Pending` | Author | `ArticleDetailReqModel` | `Result<string>` |
-| `GET` | `/api/author/article-category/list` | Category dropdown for article composition | Author | None | `Result<List<ArticleCategoryResModel>>` |
+| `POST` | `/api/public/author/article/List` | Get logged-in author's manuscripts | Reader + AuthorDesk | `RequestArticleListReqModel` | `Result<PagedResult<RequestArticleResModel>>` |
+| `POST` | `/api/public/author/article/Detail` | Get author's manuscript by ID | Reader + AuthorDesk | `RequestArticleDetailReqModel` | `Result<RequestArticleResModel>` |
+| `POST` | `/api/public/author/article/Create` | Create a new draft/submission (multipart) | Reader + AuthorDesk | `CreateRequestArticleReqModel` | `Result<RequestArticleResModel>` |
+| `POST` | `/api/public/author/article/Update` | Update existing draft/rejected story (multipart) | Reader + AuthorDesk | `UpdateRequestArticleReqModel` | `Result<RequestArticleResModel>` |
+| `POST` | `/api/public/author/article/SubmitForReview` | Submit draft/rejected story for review | Reader + AuthorDesk | `RequestArticleDetailReqModel` | `Result<string>` |
+| `POST` | `/api/public/author/article/Delete` | Soft-delete unapproved draft | Reader + AuthorDesk | `RequestArticleDetailReqModel` | `Result<string>` |
+| `GET` | `/api/public/article-category/list` | Category dropdown for composition | Public | None | `Result<List<ArticleCategoryResModel>>` |
 
 ### 5.3 Admin API (`MagizineAdmin.Api` — Port 5024)
 | Method | Route | Description | Auth | Request Body | Response Type |
@@ -365,16 +357,15 @@ builder.AddModularService()
    - Generates essential indexes and seeds default system data.
 
 ### 7.3 Configuring User Secrets
-Connection strings and JWT keys must never be committed to source control:
+Connection strings and JWT keys must never be committed to source control (use separate 32+-byte signing keys per API):
 ```bash
-# Set database connection for each API (Active Instance: DESKTOP-BQIFN7K / MagizineDB)
-dotnet user-secrets set "ConnectionStrings:DefaultConnection" "Data Source=DESKTOP-BQIFN7K;Initial Catalog=MagizineDB;User ID=SA;Password=12345;TrustServerCertificate=True;Encrypt=True;MultipleActiveResultSets=True;" --project MagizineAdmin.Api
-dotnet user-secrets set "ConnectionStrings:DefaultConnection" "Data Source=DESKTOP-BQIFN7K;Initial Catalog=MagizineDB;User ID=SA;Password=12345;TrustServerCertificate=True;Encrypt=True;MultipleActiveResultSets=True;" --project MagizineAuthor.Api
-dotnet user-secrets set "ConnectionStrings:DefaultConnection" "Data Source=DESKTOP-BQIFN7K;Initial Catalog=MagizineDB;User ID=SA;Password=12345;TrustServerCertificate=True;Encrypt=True;MultipleActiveResultSets=True;" --project MagizinePublic.Api
+# Set database connection for each API
+dotnet user-secrets set "ConnectionStrings:DefaultConnection" "Data Source=<sql-server-host>;Initial Catalog=MagizineDB;User ID=<db-user>;Password=<db-password>;TrustServerCertificate=True;Encrypt=True;MultipleActiveResultSets=True;" --project MagizineAdmin.Api
+dotnet user-secrets set "ConnectionStrings:DefaultConnection" "Data Source=<sql-server-host>;Initial Catalog=MagizineDB;User ID=<db-user>;Password=<db-password>;TrustServerCertificate=True;Encrypt=True;MultipleActiveResultSets=True;" --project MagizinePublic.Api
 
-# Set JWT Signing Key (minimum 32 characters)
-dotnet user-secrets set "Jwt:Key" "super_secret_magazine_production_signing_key_2026!" --project MagizineAdmin.Api
-dotnet user-secrets set "Jwt:Key" "super_secret_magazine_production_signing_key_2026!" --project MagizineAuthor.Api
+# Set distinct JWT Signing Keys (minimum 32 random bytes each)
+dotnet user-secrets set "Jwt:Key" "<32+-byte-random-key-admin>" --project MagizineAdmin.Api
+dotnet user-secrets set "Jwt:Key" "<32+-byte-random-key-public>" --project MagizinePublic.Api
 ```
 
 ### 7.4 Database Scaffolding (When Tables Are Added or Changed)
@@ -395,7 +386,7 @@ powershell -ExecutionPolicy Bypass -File .\Doc\Rescaffold.ps1
 powershell -ExecutionPolicy Bypass -File .\Doc\Rescaffold.ps1 -Table "Tbl_Article", "Tbl_Tag"
 
 # Option 4: Direct dotnet ef CLI command
-dotnet ef dbcontext scaffold "Data Source=DESKTOP-BQIFN7K;Initial Catalog=MagizineDB;User ID=SA;Password=12345;TrustServerCertificate=True;Encrypt=True;MultipleActiveResultSets=True;" Microsoft.EntityFrameworkCore.SqlServer \
+dotnet ef dbcontext scaffold "Data Source=<sql-server-host>;Initial Catalog=MagizineDB;User ID=<db-user>;Password=<db-password>;TrustServerCertificate=True;Encrypt=True;MultipleActiveResultSets=True;" Microsoft.EntityFrameworkCore.SqlServer \
     --project Magizine.DataBase/Magizine.DataBase.csproj \
     --startup-project MagizineAdmin.Api/MagizineAdmin.Api.csproj \
     --output-dir EFContext \
@@ -407,24 +398,21 @@ dotnet ef dbcontext scaffold "Data Source=DESKTOP-BQIFN7K;Initial Catalog=Magizi
 ```
 
 ### 7.5 Running the Applications
-You can launch individual APIs using `dotnet run` or the `skill.sh` automation script:
+You can launch the two APIs using `dotnet run` or the `skill.sh` automation script:
 
 ```bash
 # Using skill.sh
 ./skill.sh run-admin    # Starts Admin API on http://localhost:5024
-./skill.sh run-author   # Starts Author API on http://localhost:5267
-./skill.sh run-public   # Starts Public API on http://localhost:5080
+./skill.sh run-public   # Starts Public API (Reader + AuthorDesk) on http://localhost:5080
 
 # Or via dotnet CLI
 dotnet run --project MagizineAdmin.Api --launch-profile http
-dotnet run --project MagizineAuthor.Api --launch-profile http
 dotnet run --project MagizinePublic.Api --launch-profile http
 ```
 
-### 7.5 Interactive API Documentation
+### 7.6 Interactive API Documentation
 In Development mode, browse the interactive Scalar OpenAPI reference:
 - Admin API: `http://localhost:5024/scalar/v1`
-- Author API: `http://localhost:5267/scalar/v1`
 - Public API: `http://localhost:5080/scalar/v1`
 Raw OpenAPI specifications are available at `/openapi/v1.json`.
 
@@ -441,7 +429,6 @@ A dedicated executable management script, `skill.sh`, is located in the project 
 ./skill.sh test          # Run xUnit test suite
 ./skill.sh check-ulid    # Audit codebase for legacy BIGINT/long ID violations
 ./skill.sh run-admin     # Run MagizineAdmin.Api
-./skill.sh run-author    # Run MagizineAuthor.Api
 ./skill.sh run-public    # Run MagizinePublic.Api
 ./skill.sh db-info       # View database scripts summary and stored procedure manifest
 ```

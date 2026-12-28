@@ -1,5 +1,11 @@
 -- Deploy before the API binaries. Do not infer identity links from email or older pitches.
 -- Existing reader/author pairs must be verified by staff and linked by their IDs.
+USE MagizineDB;
+GO
+SET QUOTED_IDENTIFIER ON;
+SET ANSI_NULLS ON;
+GO
+
 SET XACT_ABORT ON;
 BEGIN TRANSACTION;
 
@@ -17,10 +23,11 @@ IF NOT EXISTS (
     SELECT 1 FROM sys.indexes
     WHERE name = 'UX_Tbl_Author_ReaderId' AND object_id = OBJECT_ID('dbo.Tbl_Author')
 )
-    EXEC(N'CREATE UNIQUE INDEX UX_Tbl_Author_ReaderId
-           ON dbo.Tbl_Author(ReaderId) WHERE ReaderId IS NOT NULL');
+    EXEC(N'CREATE UNIQUE NONCLUSTERED INDEX UX_Tbl_Author_ReaderId
+           ON dbo.Tbl_Author(ReaderId) WHERE ReaderId IS NOT NULL AND IsDeleted = 0');
 
 IF COL_LENGTH('dbo.Tbl_Admin', 'ActiveSessionId') IS NULL
     ALTER TABLE dbo.Tbl_Admin ADD ActiveSessionId VARCHAR(26) NULL;
 
 COMMIT TRANSACTION;
+GO

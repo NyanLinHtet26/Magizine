@@ -40,7 +40,7 @@ public sealed class JwtTests
     {
         var opts = new JwtOptions { Issuer = "iss", Audience = "aud", Key = "short", AccessTokenExpiryMinutes = 60 };
         var act = () => opts.Validate("TestApp");
-        act.Should().Throw<InvalidOperationException>().WithMessage("*32*bytes*");
+        act.Should().Throw<InvalidOperationException>().WithMessage("*at least 32*");
     }
 
     [Fact]

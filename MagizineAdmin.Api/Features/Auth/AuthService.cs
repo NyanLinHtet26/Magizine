@@ -54,7 +54,10 @@ public sealed class AuthService
     private string? AuthorizedAdminId =>
         _httpContextAccessor.HttpContext?.User?.FindFirst(MagizineClaims.Subject)?.Value;
 
-    public async Task<Result<AuthTokenBundle>> LoginAsync(AdminLoginReqModel req, CancellationToken ct = default)
+    public Task<Result<AuthTokenBundle>> LoginAsync(AdminLoginReqModel req, CancellationToken ct = default) =>
+        LoginAsync(req, ct, retriesLeft: 2);
+
+    private async Task<Result<AuthTokenBundle>> LoginAsync(AdminLoginReqModel req, CancellationToken ct, int retriesLeft)
     {
         try
         {
@@ -76,7 +79,7 @@ public sealed class AuthService
             {
                 return Result<AuthTokenBundle>.Error(
                     JsonResource.Forbidden,
-                    "Your admin account has been deactivated. Please contact a SuperAdmin.");
+                    "Your admin account has been deactivated. Please contact an Administrator.");
             }
 
             var now = _timeProvider.GetUtcNow();
@@ -111,6 +114,11 @@ public sealed class AuthService
             };
 
             return CreateSuccess(new AuthTokenBundle(response, refreshToken.Token), "Signed in successfully.");
+        }
+        catch (DbUpdateConcurrencyException) when (retriesLeft > 0 && !ct.IsCancellationRequested)
+        {
+            _db.ChangeTracker.Clear();
+            return await LoginAsync(req, ct, retriesLeft - 1);
         }
         catch (Exception ex)
         {
@@ -356,7 +364,10 @@ public sealed class AuthService
         }
     }
 
-    public async Task<Result<AdminProfileResModel>> UpdateProfileAsync(UpdateAdminProfileReqModel req, CancellationToken ct = default)
+    public Task<Result<AdminProfileResModel>> UpdateProfileAsync(UpdateAdminProfileReqModel req, CancellationToken ct = default) =>
+        UpdateProfileAsync(req, ct, retriesLeft: 2);
+
+    private async Task<Result<AdminProfileResModel>> UpdateProfileAsync(UpdateAdminProfileReqModel req, CancellationToken ct, int retriesLeft)
     {
         try
         {
@@ -405,6 +416,11 @@ public sealed class AuthService
 
             return CreateSuccess(MapToProfile(admin), "Admin profile updated successfully.");
         }
+        catch (DbUpdateConcurrencyException) when (retriesLeft > 0 && !ct.IsCancellationRequested)
+        {
+            _db.ChangeTracker.Clear();
+            return await UpdateProfileAsync(req, ct, retriesLeft - 1);
+        }
         catch (Exception ex)
         {
             return Result<AdminProfileResModel>.Error(
@@ -442,6 +458,13 @@ public sealed class AuthService
                 return Result<bool>.Error(
                     JsonResource.Unauthorized,
                     "Current password is incorrect.");
+            }
+
+            if (System.Text.Encoding.UTF8.GetByteCount(req.NewPassword) > PasswordHasher.MaxPasswordBytes)
+            {
+                return Result<bool>.Error(
+                    JsonResource.Validation,
+                    $"Password may not exceed {PasswordHasher.MaxPasswordBytes} bytes.");
             }
 
             if (_passwordHasher.Verify(req.NewPassword, admin.PasswordHash))

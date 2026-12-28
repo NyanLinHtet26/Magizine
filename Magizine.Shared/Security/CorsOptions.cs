@@ -12,12 +12,9 @@ namespace Magizine.Shared.Security;
 /// <see cref="Validate"/> refuses one outright rather than trusting configuration.
 /// </para>
 /// <para>
-/// Credentials are deliberately not enabled. Authentication is a bearer token in the
-/// <c>Authorization</c> header, which a browser attaches only to requests it has been told to make,
-/// so cookies are not involved and <c>AllowCredentials</c> is unnecessary. Leaving it off also
-/// removes the combination that browsers forbid and that leaks authenticated responses: wildcard
-/// origin plus credentials. If auth ever moves to cookies, revisit this and keep an explicit
-/// origin list.
+/// <c>AllowCredentials()</c> is enabled only alongside this explicit origin allowlist so portal
+/// <c>HttpOnly</c> refresh cookies can travel safely from the frontend origin. Wildcards are
+/// rejected at startup, preventing the unsafe wildcard + credentials combination.
 /// </para>
 /// <para>
 /// Set with a plain config array, or per environment without touching the file:
@@ -71,6 +68,15 @@ public sealed class CorsOptions
                 || (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps))
             {
                 problems.Add($"'{origin}' is not an absolute http(s) origin, for example https://app.example.com.");
+                continue;
+            }
+
+            if (!string.IsNullOrEmpty(uri.UserInfo)
+                || uri.AbsolutePath != "/"
+                || !string.IsNullOrEmpty(uri.Query)
+                || !string.IsNullOrEmpty(uri.Fragment))
+            {
+                problems.Add($"'{origin}' must contain only scheme, host, and optional port (no path, query, fragment, or userinfo).");
             }
         }
 

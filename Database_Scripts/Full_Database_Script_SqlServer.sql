@@ -7,11 +7,11 @@
 -- 
 -- Contents:
 --   1. Clean Drop Hierarchy (Reverse Dependency Order to prevent FK errors)
---   2. 10 Tables with ULID Primary Keys, Types, Defaults, and Foreign Keys
+--   2. 13 Tables with ULID Primary Keys, Types, Defaults, and Foreign Keys
 --   3. Filtered Unique Indexes (Partial Indexes) for Soft-Delete Tables
 --   4. Foreign Key & Query Performance Indexes
---   5. Stored Procedures (T-SQL for Dapper Integration - 10 Procedures)
---   6. Initial Seed Data (SuperAdmin, Default Categories, Site Settings)
+--   5. Stored Procedures (T-SQL for Dapper Integration - 12 Procedures)
+--   6. Initial Seed Data (Admin, Default Categories, Site Settings)
 -- ============================================================================
 
 -- ============================================================================
@@ -26,7 +26,6 @@ SET ANSI_NULLS ON;
 GO
 
 IF OBJECT_ID('dbo.Tbl_ReaderBookmark', 'U') IS NOT NULL DROP TABLE dbo.Tbl_ReaderBookmark;
-IF OBJECT_ID('dbo.Tbl_Reader', 'U') IS NOT NULL DROP TABLE dbo.Tbl_Reader;
 IF OBJECT_ID('dbo.Tbl_Ads', 'U') IS NOT NULL DROP TABLE dbo.Tbl_Ads;
 IF OBJECT_ID('dbo.Tbl_Notification', 'U') IS NOT NULL DROP TABLE dbo.Tbl_Notification;
 IF OBJECT_ID('dbo.Tbl_AboutAndAppData', 'U') IS NOT NULL DROP TABLE dbo.Tbl_AboutAndAppData;
@@ -37,6 +36,7 @@ IF OBJECT_ID('dbo.Tbl_RequestArticle', 'U') IS NOT NULL DROP TABLE dbo.Tbl_Reque
 IF OBJECT_ID('dbo.Tbl_Article', 'U') IS NOT NULL DROP TABLE dbo.Tbl_Article;
 IF OBJECT_ID('dbo.Tbl_ArticleCategory', 'U') IS NOT NULL DROP TABLE dbo.Tbl_ArticleCategory;
 IF OBJECT_ID('dbo.Tbl_Author', 'U') IS NOT NULL DROP TABLE dbo.Tbl_Author;
+IF OBJECT_ID('dbo.Tbl_Reader', 'U') IS NOT NULL DROP TABLE dbo.Tbl_Reader;
 IF OBJECT_ID('dbo.Tbl_Admin', 'U') IS NOT NULL DROP TABLE dbo.Tbl_Admin;
 GO
 
@@ -179,6 +179,7 @@ CREATE TABLE dbo.Tbl_RequestArticle (
     PhotoCredit        NVARCHAR(100) NULL,
     ArticleCategoryId  VARCHAR(26) NOT NULL CONSTRAINT FK_RequestArticle_Category REFERENCES dbo.Tbl_ArticleCategory(ArticleCategoryId),
     AuthorId           VARCHAR(26) NOT NULL CONSTRAINT FK_RequestArticle_Author REFERENCES dbo.Tbl_Author(AuthorId),
+    ReaderId           VARCHAR(26) NULL,
     Status             NVARCHAR(20) NOT NULL CONSTRAINT DF_RequestArticle_Status DEFAULT N'Draft',
     SubmittedAt        DATETIMEOFFSET NULL,
     ReviewedAt         DATETIMEOFFSET NULL,
@@ -196,6 +197,7 @@ GO
 CREATE UNIQUE NONCLUSTERED INDEX UX_Tbl_RequestArticle_Slug_NotDeleted ON dbo.Tbl_RequestArticle(Slug) WHERE IsDeleted = 0;
 CREATE NONCLUSTERED INDEX IX_Tbl_RequestArticle_CategoryId             ON dbo.Tbl_RequestArticle(ArticleCategoryId);
 CREATE NONCLUSTERED INDEX IX_Tbl_RequestArticle_AuthorId               ON dbo.Tbl_RequestArticle(AuthorId);
+CREATE NONCLUSTERED INDEX IX_Tbl_RequestArticle_ReaderId               ON dbo.Tbl_RequestArticle(ReaderId);
 CREATE NONCLUSTERED INDEX IX_Tbl_RequestArticle_Status                 ON dbo.Tbl_RequestArticle(Status) WHERE IsDeleted = 0;
 GO
 
@@ -346,6 +348,7 @@ CREATE TABLE dbo.Tbl_Reader (
     PasswordHash                  NVARCHAR(255)     NOT NULL,
     AvatarUrl                     NVARCHAR(300)     NULL,
     Bio                           NVARCHAR(300)     NULL,
+    ActiveSessionId               VARCHAR(26)       NULL,
     RefreshTokenHash              NVARCHAR(128)     NULL,
     RefreshTokenExpiresAt         DATETIMEOFFSET    NULL,
     PreviousRefreshTokenHash      NVARCHAR(128)     NULL,
@@ -366,7 +369,9 @@ CREATE NONCLUSTERED INDEX        IX_Tbl_Reader_RefreshTokenHash         ON dbo.T
 CREATE NONCLUSTERED INDEX        IX_Tbl_Reader_PreviousRefreshTokenHash ON dbo.Tbl_Reader(PreviousRefreshTokenHash) WHERE PreviousRefreshTokenHash IS NOT NULL AND IsDeleted = 0;
 ALTER TABLE dbo.Tbl_Author
     ADD CONSTRAINT FK_Author_Reader FOREIGN KEY (ReaderId) REFERENCES dbo.Tbl_Reader(ReaderId);
-CREATE UNIQUE NONCLUSTERED INDEX UX_Tbl_Author_ReaderId ON dbo.Tbl_Author(ReaderId) WHERE ReaderId IS NOT NULL;
+CREATE UNIQUE NONCLUSTERED INDEX UX_Tbl_Author_ReaderId ON dbo.Tbl_Author(ReaderId) WHERE ReaderId IS NOT NULL AND IsDeleted = 0;
+ALTER TABLE dbo.Tbl_RequestArticle
+    ADD CONSTRAINT FK_RequestArticle_Reader FOREIGN KEY (ReaderId) REFERENCES dbo.Tbl_Reader(ReaderId);
 GO
 
 -- ----------------------------------------------------------------------------
@@ -399,11 +404,15 @@ CREATE OR ALTER PROCEDURE dbo.fn_get_article_category_list
     @p_search_keyword NVARCHAR(100) = NULL,
     @p_is_active      BIT           = NULL,
     @p_page           INT           = 1,
-    @p_page_size      INT           = 20
+    @p_page_size      INT           = 10
 AS
 BEGIN
     SET NOCOUNT ON;
 
+    SET @p_page = CASE WHEN @p_page IS NULL OR @p_page < 1 THEN 1 WHEN @p_page > 10000 THEN 10000 ELSE @p_page END;
+    SET @p_page_size = CASE WHEN @p_page_size IS NULL OR @p_page_size < 1 THEN 10 WHEN @p_page_size > 1000 THEN 1000 ELSE @p_page_size END;
+
+    DECLARE @v_offset BIGINT = CAST(@p_page - 1 AS BIGINT) * CAST(@p_page_size AS BIGINT);
     DECLARE @v_total BIGINT;
 
     SELECT @v_total = COUNT(1)
@@ -424,7 +433,7 @@ BEGIN
     WHERE c.IsDeleted = 0
       AND (@p_search_keyword IS NULL OR c.[Name] LIKE N'%' + @p_search_keyword + N'%')
     ORDER BY c.SortOrder ASC, c.CreatedAt ASC
-    OFFSET (@p_page - 1) * @p_page_size ROWS
+    OFFSET @v_offset ROWS
     FETCH NEXT @p_page_size ROWS ONLY;
 END;
 GO
@@ -481,11 +490,15 @@ CREATE OR ALTER PROCEDURE dbo.fn_get_author_list
     @p_is_approved    BIT           = NULL,
     @p_is_active      BIT           = NULL,
     @p_page           INT           = 1,
-    @p_page_size      INT           = 20
+    @p_page_size      INT           = 10
 AS
 BEGIN
     SET NOCOUNT ON;
 
+    SET @p_page = CASE WHEN @p_page IS NULL OR @p_page < 1 THEN 1 WHEN @p_page > 10000 THEN 10000 ELSE @p_page END;
+    SET @p_page_size = CASE WHEN @p_page_size IS NULL OR @p_page_size < 1 THEN 10 WHEN @p_page_size > 100 THEN 100 ELSE @p_page_size END;
+
+    DECLARE @v_offset BIGINT = CAST(@p_page - 1 AS BIGINT) * CAST(@p_page_size AS BIGINT);
     DECLARE @v_total BIGINT;
 
     SELECT @v_total = COUNT(1)
@@ -510,6 +523,7 @@ BEGIN
         a.Slug,
         a.IsApproved,
         a.IsActive,
+        a.LastLoginAt,
         a.CreatedAt,
         a.UpdatedAt
     FROM dbo.Tbl_Author a
@@ -518,7 +532,7 @@ BEGIN
       AND (@p_is_approved IS NULL OR a.IsApproved = @p_is_approved)
       AND (@p_is_active IS NULL OR a.IsActive = @p_is_active)
     ORDER BY a.CreatedAt DESC
-    OFFSET (@p_page - 1) * @p_page_size ROWS
+    OFFSET @v_offset ROWS
     FETCH NEXT @p_page_size ROWS ONLY;
 END;
 GO
@@ -544,6 +558,7 @@ BEGIN
         a.Slug,
         a.IsApproved,
         a.IsActive,
+        a.LastLoginAt,
         a.CreatedAt,
         a.UpdatedAt
     FROM dbo.Tbl_Author a
@@ -565,15 +580,21 @@ CREATE OR ALTER PROCEDURE dbo.fn_get_article_list
     @p_is_featured    BIT           = NULL,
     @p_is_spotlight   BIT           = NULL,
     @p_page           INT           = 1,
-    @p_page_size      INT           = 20
+    @p_page_size      INT           = 10
 AS
 BEGIN
     SET NOCOUNT ON;
 
+    SET @p_page = CASE WHEN @p_page IS NULL OR @p_page < 1 THEN 1 WHEN @p_page > 10000 THEN 10000 ELSE @p_page END;
+    SET @p_page_size = CASE WHEN @p_page_size IS NULL OR @p_page_size < 1 THEN 10 WHEN @p_page_size > 100 THEN 100 ELSE @p_page_size END;
+
+    DECLARE @v_offset BIGINT = CAST(@p_page - 1 AS BIGINT) * CAST(@p_page_size AS BIGINT);
     DECLARE @v_total BIGINT;
 
     SELECT @v_total = COUNT(1)
     FROM dbo.Tbl_Article ar
+    INNER JOIN dbo.Tbl_ArticleCategory c ON ar.ArticleCategoryId = c.ArticleCategoryId AND c.IsDeleted = 0
+    INNER JOIN dbo.Tbl_Author a ON ar.AuthorId = a.AuthorId AND a.IsDeleted = 0
     WHERE ar.IsDeleted = 0
       AND (@p_search_keyword IS NULL OR ar.Title LIKE N'%' + @p_search_keyword + N'%' OR ar.SubTitle LIKE N'%' + @p_search_keyword + N'%')
       AND (@p_category_id IS NULL OR @p_category_id = '' OR ar.ArticleCategoryId = @p_category_id)
@@ -603,8 +624,8 @@ BEGIN
         ar.CreatedAt,
         ar.UpdatedAt
     FROM dbo.Tbl_Article ar
-    INNER JOIN dbo.Tbl_ArticleCategory c ON ar.ArticleCategoryId = c.ArticleCategoryId
-    INNER JOIN dbo.Tbl_Author a ON ar.AuthorId = a.AuthorId
+    INNER JOIN dbo.Tbl_ArticleCategory c ON ar.ArticleCategoryId = c.ArticleCategoryId AND c.IsDeleted = 0
+    INNER JOIN dbo.Tbl_Author a ON ar.AuthorId = a.AuthorId AND a.IsDeleted = 0
     WHERE ar.IsDeleted = 0
       AND (@p_search_keyword IS NULL OR ar.Title LIKE N'%' + @p_search_keyword + N'%' OR ar.SubTitle LIKE N'%' + @p_search_keyword + N'%')
       AND (@p_category_id IS NULL OR @p_category_id = '' OR ar.ArticleCategoryId = @p_category_id)
@@ -613,7 +634,7 @@ BEGIN
       AND (@p_is_featured IS NULL OR ar.IsFeatured = @p_is_featured)
       AND (@p_is_spotlight IS NULL OR ar.IsSpotlight = @p_is_spotlight)
     ORDER BY COALESCE(ar.PublishedAt, ar.CreatedAt) DESC
-    OFFSET (@p_page - 1) * @p_page_size ROWS
+    OFFSET @v_offset ROWS
     FETCH NEXT @p_page_size ROWS ONLY;
 END;
 GO
@@ -646,8 +667,8 @@ BEGIN
         ar.CreatedAt,
         ar.UpdatedAt
     FROM dbo.Tbl_Article ar
-    INNER JOIN dbo.Tbl_ArticleCategory c ON ar.ArticleCategoryId = c.ArticleCategoryId
-    INNER JOIN dbo.Tbl_Author a ON ar.AuthorId = a.AuthorId
+    INNER JOIN dbo.Tbl_ArticleCategory c ON ar.ArticleCategoryId = c.ArticleCategoryId AND c.IsDeleted = 0
+    INNER JOIN dbo.Tbl_Author a ON ar.AuthorId = a.AuthorId AND a.IsDeleted = 0
     WHERE ar.ArticleId = @p_article_id
       AND ar.IsDeleted = 0
       AND (@p_author_id IS NULL OR @p_author_id = '' OR ar.AuthorId = @p_author_id);
@@ -681,8 +702,8 @@ BEGIN
         ar.CreatedAt,
         ar.UpdatedAt
     FROM dbo.Tbl_Article ar
-    INNER JOIN dbo.Tbl_ArticleCategory c ON ar.ArticleCategoryId = c.ArticleCategoryId
-    INNER JOIN dbo.Tbl_Author a ON ar.AuthorId = a.AuthorId
+    INNER JOIN dbo.Tbl_ArticleCategory c ON ar.ArticleCategoryId = c.ArticleCategoryId AND c.IsDeleted = 0
+    INNER JOIN dbo.Tbl_Author a ON ar.AuthorId = a.AuthorId AND a.IsDeleted = 0
     WHERE ar.Slug = @p_slug
       AND ar.IsDeleted = 0;
 END;
@@ -746,17 +767,23 @@ CREATE OR ALTER PROCEDURE dbo.fn_get_request_article_list
     @p_status         NVARCHAR(20)  = NULL,
     @p_exclude_draft  BIT           = 0,
     @p_page           INT           = 1,
-    @p_page_size      INT           = 20
+    @p_page_size      INT           = 10
 AS
 BEGIN
     SET NOCOUNT ON;
 
+    SET @p_page = CASE WHEN @p_page IS NULL OR @p_page < 1 THEN 1 WHEN @p_page > 10000 THEN 10000 ELSE @p_page END;
+    SET @p_page_size = CASE WHEN @p_page_size IS NULL OR @p_page_size < 1 THEN 10 WHEN @p_page_size > 100 THEN 100 ELSE @p_page_size END;
+
+    DECLARE @v_offset BIGINT = CAST(@p_page - 1 AS BIGINT) * CAST(@p_page_size AS BIGINT);
     DECLARE @v_total BIGINT;
 
     SELECT @v_total = COUNT(1)
     FROM dbo.Tbl_RequestArticle r
+    INNER JOIN dbo.Tbl_ArticleCategory c ON r.ArticleCategoryId = c.ArticleCategoryId AND c.IsDeleted = 0
+    INNER JOIN dbo.Tbl_Author a ON r.AuthorId = a.AuthorId AND a.IsDeleted = 0
     WHERE r.IsDeleted = 0
-      AND (@p_exclude_draft = 0 OR r.[Status] <> N'Draft')
+      AND (@p_exclude_draft = 0 OR r.[Status] NOT IN (N'Draft', N'Pitched', N'Kept', N'Declined'))
       AND (@p_search_keyword IS NULL OR r.Title LIKE N'%' + @p_search_keyword + N'%' OR r.SubTitle LIKE N'%' + @p_search_keyword + N'%')
       AND (@p_category_id IS NULL OR @p_category_id = '' OR r.ArticleCategoryId = @p_category_id)
       AND (@p_author_id IS NULL OR @p_author_id = '' OR r.AuthorId = @p_author_id)
@@ -785,16 +812,16 @@ BEGIN
         r.CreatedAt,
         r.UpdatedAt
     FROM dbo.Tbl_RequestArticle r
-    INNER JOIN dbo.Tbl_ArticleCategory c ON r.ArticleCategoryId = c.ArticleCategoryId
-    INNER JOIN dbo.Tbl_Author a ON r.AuthorId = a.AuthorId
+    INNER JOIN dbo.Tbl_ArticleCategory c ON r.ArticleCategoryId = c.ArticleCategoryId AND c.IsDeleted = 0
+    INNER JOIN dbo.Tbl_Author a ON r.AuthorId = a.AuthorId AND a.IsDeleted = 0
     WHERE r.IsDeleted = 0
-      AND (@p_exclude_draft = 0 OR r.[Status] <> N'Draft')
+      AND (@p_exclude_draft = 0 OR r.[Status] NOT IN (N'Draft', N'Pitched', N'Kept', N'Declined'))
       AND (@p_search_keyword IS NULL OR r.Title LIKE N'%' + @p_search_keyword + N'%' OR r.SubTitle LIKE N'%' + @p_search_keyword + N'%')
       AND (@p_category_id IS NULL OR @p_category_id = '' OR r.ArticleCategoryId = @p_category_id)
       AND (@p_author_id IS NULL OR @p_author_id = '' OR r.AuthorId = @p_author_id)
       AND (@p_status IS NULL OR @p_status = N'' OR r.[Status] = @p_status)
     ORDER BY COALESCE(r.SubmittedAt, r.CreatedAt) DESC
-    OFFSET (@p_page - 1) * @p_page_size ROWS
+    OFFSET @v_offset ROWS
     FETCH NEXT @p_page_size ROWS ONLY;
 END;
 GO
@@ -830,11 +857,11 @@ BEGIN
         r.CreatedAt,
         r.UpdatedAt
     FROM dbo.Tbl_RequestArticle r
-    INNER JOIN dbo.Tbl_ArticleCategory c ON r.ArticleCategoryId = c.ArticleCategoryId
-    INNER JOIN dbo.Tbl_Author a ON r.AuthorId = a.AuthorId
+    INNER JOIN dbo.Tbl_ArticleCategory c ON r.ArticleCategoryId = c.ArticleCategoryId AND c.IsDeleted = 0
+    INNER JOIN dbo.Tbl_Author a ON r.AuthorId = a.AuthorId AND a.IsDeleted = 0
     WHERE r.RequestArticleId = @p_request_id
       AND r.IsDeleted = 0
-      AND (@p_exclude_draft = 0 OR r.[Status] <> N'Draft')
+      AND (@p_exclude_draft = 0 OR r.[Status] NOT IN (N'Draft', N'Pitched', N'Kept', N'Declined'))
       AND (@p_author_id IS NULL OR @p_author_id = '' OR r.AuthorId = @p_author_id);
 END;
 GO
@@ -844,7 +871,7 @@ GO
 -- 4. INITIAL SEED DATA (With 26-Character ULIDs)
 -- ============================================================================
 
--- Seed 1: Initial SuperAdmin User (Password: Admin@123)
+-- Seed 1: Initial Admin User (Development Seed Only — change password immediately)
 -- BCrypt work-factor 12 hash matching Magizine.Shared.Security.PasswordHasher
 IF NOT EXISTS (SELECT 1 FROM dbo.Tbl_Admin WHERE Username = 'superadmin')
 BEGIN
@@ -854,7 +881,7 @@ BEGIN
         'superadmin',
         'admin@ledition.com',
         '$2a$12$TIcVIJCHDmVR.1v63Ap/4eFbqiviwmsBe6Di5kkDaiuiD58n5HxN.',
-        'SuperAdmin',
+        'Admin',
         1,
         SYSDATETIMEOFFSET()
     );

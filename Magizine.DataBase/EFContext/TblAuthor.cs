@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 
 namespace Magizine.DataBase.Models;
@@ -29,16 +29,6 @@ public partial class TblAuthor
 
     public string Slug { get; set; } = null!;
 
-    public string? RefreshTokenHash { get; set; }
-
-    public DateTimeOffset? RefreshTokenExpiresAt { get; set; }
-
-    public string? PreviousRefreshTokenHash { get; set; }
-
-    public DateTimeOffset? PreviousRefreshTokenExpiresAt { get; set; }
-
-    public DateTimeOffset? LastLoginAt { get; set; }
-
     public bool IsApproved { get; set; }
 
     public bool IsActive { get; set; }
@@ -53,7 +43,21 @@ public partial class TblAuthor
 
     public string? DeletedByAdminId { get; set; }
 
+    public string? RefreshTokenHash { get; set; }
+
+    public DateTimeOffset? RefreshTokenExpiresAt { get; set; }
+
+    public string? PreviousRefreshTokenHash { get; set; }
+
+    public DateTimeOffset? PreviousRefreshTokenExpiresAt { get; set; }
+
+    public DateTimeOffset? LastLoginAt { get; set; }
+
+    public string? ReaderId { get; set; }
+
     public virtual TblAdmin? DeletedByAdmin { get; set; }
+
+    public virtual TblReader? Reader { get; set; }
 
     public virtual ICollection<TblArticle> TblArticles { get; set; } = new List<TblArticle>();
 

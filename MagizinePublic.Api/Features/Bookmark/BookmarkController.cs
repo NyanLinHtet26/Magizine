@@ -1,6 +1,7 @@
 using Magizine.Shared.Models;
 using Magizine.Shared.Models.Paging;
 using Magizine.Shared.Models.Reader;
+using Magizine.Shared.Security;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
@@ -17,7 +18,7 @@ public sealed class BookmarkController : ControllerBase
         _bookmarkService = bookmarkService;
     }
 
-    [Authorize]
+    [Authorize(Policy = MagizineClaims.ReaderPolicy)]
     [HttpPost("toggle")]
     public async Task<IActionResult> Toggle([FromBody] BookmarkArticleReqModel req, CancellationToken ct)
     {
@@ -25,7 +26,7 @@ public sealed class BookmarkController : ControllerBase
         return Ok(result);
     }
 
-    [Authorize]
+    [Authorize(Policy = MagizineClaims.ReaderPolicy)]
     [HttpPost("toggle/{articleId}")]
     public async Task<IActionResult> ToggleByRoute([FromRoute] string articleId, CancellationToken ct)
     {
@@ -33,7 +34,7 @@ public sealed class BookmarkController : ControllerBase
         return Ok(result);
     }
 
-    [Authorize]
+    [Authorize(Policy = MagizineClaims.ReaderPolicy)]
     [HttpPost("add")]
     public async Task<IActionResult> Add([FromBody] BookmarkArticleReqModel req, CancellationToken ct)
     {
@@ -41,7 +42,7 @@ public sealed class BookmarkController : ControllerBase
         return Ok(result);
     }
 
-    [Authorize]
+    [Authorize(Policy = MagizineClaims.ReaderPolicy)]
     [HttpPost("add/{articleId}")]
     public async Task<IActionResult> AddByRoute([FromRoute] string articleId, CancellationToken ct)
     {
@@ -49,7 +50,7 @@ public sealed class BookmarkController : ControllerBase
         return Ok(result);
     }
 
-    [Authorize]
+    [Authorize(Policy = MagizineClaims.ReaderPolicy)]
     [HttpPost("remove")]
     [HttpDelete("remove")]
     public async Task<IActionResult> Remove([FromBody] BookmarkArticleReqModel req, CancellationToken ct)
@@ -58,7 +59,7 @@ public sealed class BookmarkController : ControllerBase
         return Ok(result);
     }
 
-    [Authorize]
+    [Authorize(Policy = MagizineClaims.ReaderPolicy)]
     [HttpDelete("{articleId}")]
     [HttpPost("remove/{articleId}")]
     public async Task<IActionResult> RemoveByRoute([FromRoute] string articleId, CancellationToken ct)
@@ -75,7 +76,7 @@ public sealed class BookmarkController : ControllerBase
         return Ok(result);
     }
 
-    [Authorize]
+    [Authorize(Policy = MagizineClaims.ReaderPolicy)]
     [HttpGet("my-bookmarks")]
     [HttpGet("list")]
     public async Task<ActionResult<Result<PagedResult<BookmarkedArticleResModel>>>> GetMyBookmarks(

@@ -47,6 +47,8 @@ public partial class TblRequestArticle
 
     public string? DeletedByAdminId { get; set; }
 
+    public string? ReaderId { get; set; }
+
     public virtual TblArticleCategory ArticleCategory { get; set; } = null!;
 
     public virtual TblAuthor Author { get; set; } = null!;
@@ -54,6 +56,8 @@ public partial class TblRequestArticle
     public virtual TblAdmin? DeletedByAdmin { get; set; }
 
     public virtual TblArticle? PublishedArticle { get; set; }
+
+    public virtual TblReader? Reader { get; set; }
 
     public virtual TblAdmin? ReviewedByAdmin { get; set; }
 

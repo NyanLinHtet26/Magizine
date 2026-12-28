@@ -52,6 +52,16 @@ public static class JsonResource
     /// </remarks>
     public const string Validation = "ME#400";
 
+    /// <summary>
+    /// State conflict (e.g. optimistic concurrency mismatch or conflicting existing link), HTTP 409 or business result.
+    /// </summary>
+    public const string Conflict = "ME#409";
+
+    /// <summary>
+    /// Caller exceeded the configured rate limit, so the request became HTTP 429 with a Retry-After header.
+    /// </summary>
+    public const string TooManyRequests = "ME#429";
+
     #endregion
 
     #region Message Warning

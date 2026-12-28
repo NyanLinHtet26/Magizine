@@ -1,4 +1,6 @@
 using System.Diagnostics;
+using System.Globalization;
+using System.Threading.RateLimiting;
 using Magizine.DataBase;
 using Magizine.Shared.Enums;
 using Magizine.Shared.Exceptions;
@@ -10,6 +12,7 @@ using MagizineAdmin.Api.Features.Author;
 using MagizineAdmin.Api.Features.Article;
 using MagizineAdmin.Api.Features.RequestArticle;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using Microsoft.Net.Http.Headers;
@@ -47,6 +50,7 @@ public static class FeatureManager
             .AddDatabaseServices()
             .AddCorsServices()
             .AddJwtServices()
+            .AddRateLimiterServices()
             .AddSecurityServices()
             .AddFeatureServices();
 
@@ -206,7 +210,15 @@ public static class FeatureManager
                 };
             });
 
-        builder.Services.AddAuthorization();
+        builder.Services.AddAuthorization(options =>
+        {
+            options.AddPolicy(
+                MagizineClaims.StaffPolicy,
+                policy => policy.RequireRole(MagizineClaims.AdminRole, MagizineClaims.EditorRole));
+            options.AddPolicy(
+                MagizineClaims.AdminOnlyPolicy,
+                policy => policy.RequireRole(MagizineClaims.AdminRole));
+        });
 
         builder.Services.AddOpenApi(options => options.AddDocumentTransformer(
             (document, _, _) =>
@@ -225,6 +237,76 @@ public static class FeatureManager
                 };
                 return Task.CompletedTask;
             }));
+
+        return builder;
+    }
+
+    private static WebApplicationBuilder AddRateLimiterServices(this WebApplicationBuilder builder)
+    {
+        builder.Services.AddRateLimiter(options =>
+        {
+            options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+
+            options.AddPolicy("auth-strict", httpContext =>
+            {
+                var limit = httpContext.RequestServices
+                    .GetRequiredService<IConfiguration>()
+                    .GetValue("RateLimiting:AuthStrictPermitLimit", 10);
+
+                return RateLimitPartition.GetFixedWindowLimiter(
+                    partitionKey: httpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+                    factory: _ => new FixedWindowRateLimiterOptions
+                    {
+                        PermitLimit = Math.Max(1, limit),
+                        Window = TimeSpan.FromMinutes(1),
+                        QueueLimit = 0,
+                        AutoReplenishment = true
+                    });
+            });
+
+            options.AddPolicy("auth-refresh", httpContext =>
+            {
+                var limit = httpContext.RequestServices
+                    .GetRequiredService<IConfiguration>()
+                    .GetValue("RateLimiting:AuthRefreshPermitLimit", 30);
+
+                return RateLimitPartition.GetFixedWindowLimiter(
+                    partitionKey: httpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+                    factory: _ => new FixedWindowRateLimiterOptions
+                    {
+                        PermitLimit = Math.Max(1, limit),
+                        Window = TimeSpan.FromMinutes(1),
+                        QueueLimit = 0,
+                        AutoReplenishment = true
+                    });
+            });
+
+            options.OnRejected = async (context, cancellationToken) =>
+            {
+                var retryAfterSeconds = 60;
+                if (context.Lease.TryGetMetadata(MetadataName.RetryAfter, out var retryAfter))
+                {
+                    retryAfterSeconds = Math.Max(1, (int)Math.Ceiling(retryAfter.TotalSeconds));
+                }
+
+                context.HttpContext.Response.StatusCode = StatusCodes.Status429TooManyRequests;
+                context.HttpContext.Response.ContentType = "application/json";
+                context.HttpContext.Response.Headers[HeaderNames.RetryAfter] =
+                    retryAfterSeconds.ToString(CultureInfo.InvariantCulture);
+
+                var traceId = Activity.Current?.Id ?? context.HttpContext.TraceIdentifier;
+                await context.HttpContext.Response.WriteAsJsonAsync(
+                    new ErrorEnvelope
+                    {
+                        RespType = EnumRespType.Error,
+                        RespCode = JsonResource.TooManyRequests,
+                        RespDesp = "Too many requests. Please wait a moment and try again.",
+                        TraceId = traceId,
+                        Errors = null
+                    },
+                    cancellationToken);
+            };
+        });
 
         return builder;
     }

@@ -1,10 +1,11 @@
 using Magizine.Shared.Models.RequestArticle;
+using Magizine.Shared.Security;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
 namespace MagizineAdmin.Api.Features.RequestArticle;
 
-[Authorize]
+[Authorize(Policy = MagizineClaims.StaffPolicy)]
 [ApiController]
 [Route("api/admin/requestarticle")]
 public sealed class RequestArticleController : ControllerBase

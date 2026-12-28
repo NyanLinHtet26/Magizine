@@ -1,24 +1,19 @@
-using Magizine.DataBase;
 using Magizine.Shared.JsonResources;
 using Magizine.Shared.Models;
 using Magizine.Shared.Models.ArticleCategory;
 using Magizine.Shared.Services;
-using Microsoft.EntityFrameworkCore;
 
 namespace MagizinePublic.Api.Features.ArticleCategory;
 
-public class ArticleCategoryService
+public sealed class ArticleCategoryService
 {
-    private readonly MagizineDbContext _db;
     private readonly DapperService _dapperService;
     private readonly ILogger<ArticleCategoryService> _logger;
 
     public ArticleCategoryService(
-        MagizineDbContext db,
         DapperService dapperService,
         ILogger<ArticleCategoryService> logger)
     {
-        _db = db;
         _dapperService = dapperService;
         _logger = logger;
     }
@@ -32,7 +27,7 @@ public class ArticleCategoryService
                 p_search_keyword = (string?)null,
                 p_is_active = true,
                 p_page = 1,
-                p_page_size = 1000
+                p_page_size = 100
             };
 
             var categories = await _dapperService.GetListAsync<ArticleCategoryResModel>(
@@ -43,7 +38,7 @@ public class ArticleCategoryService
         }
         catch (Exception ex)
         {
-            return Result<List<ArticleCategoryResModel>>.Error(ex, "ME#999", e => _logger.LogError(e, "Error fetching public categories via Dapper"));
+            return Result<List<ArticleCategoryResModel>>.Error(ex, JsonResource.Fail, e => _logger.LogError(e, "Error fetching public categories via Dapper"));
         }
     }
 
@@ -52,7 +47,7 @@ public class ArticleCategoryService
         try
         {
             var category = await _dapperService.GetFirstOrDefaultAsync<ArticleCategoryResModel>(
-                "fn_get_article_category_by_slug", 
+                "fn_get_article_category_by_slug",
                 new { p_slug = slug });
 
             if (category == null)
@@ -64,7 +59,7 @@ public class ArticleCategoryService
         }
         catch (Exception ex)
         {
-            return Result<ArticleCategoryResModel>.Error(ex, "ME#999", e => _logger.LogError(e, "Error fetching category by slug via Dapper"));
+            return Result<ArticleCategoryResModel>.Error(ex, JsonResource.Fail, e => _logger.LogError(e, "Error fetching category by slug via Dapper"));
         }
     }
 }

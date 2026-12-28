@@ -1,6 +1,11 @@
+using System.Diagnostics;
 using System.Text.Json.Serialization;
+using Magizine.Shared.Enums;
+using Magizine.Shared.Exceptions;
+using Magizine.Shared.JsonResources;
 using MagizineAdmin.Api;
 using Microsoft.AspNetCore.HttpOverrides;
+using Microsoft.AspNetCore.Mvc;
 using Scalar.AspNetCore;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -17,6 +22,32 @@ builder.Services.AddControllers()
 
         // Match the reference project: property names stay PascalCase on the wire.
         options.JsonSerializerOptions.PropertyNamingPolicy = null;
+    })
+    .ConfigureApiBehaviorOptions(options =>
+    {
+        options.InvalidModelStateResponseFactory = context =>
+        {
+            var errors = context.ModelState
+                .Where(entry => entry.Value?.Errors.Count > 0)
+                .ToDictionary(
+                    entry => entry.Key,
+                    entry => entry.Value!.Errors
+                        .Select(error => string.IsNullOrWhiteSpace(error.ErrorMessage)
+                            ? "The input value is invalid."
+                            : error.ErrorMessage)
+                        .ToArray());
+
+            var envelope = new ErrorEnvelope
+            {
+                RespType = EnumRespType.Error,
+                RespCode = JsonResource.Validation,
+                RespDesp = "One or more validation errors occurred.",
+                TraceId = Activity.Current?.Id ?? context.HttpContext.TraceIdentifier,
+                Errors = errors
+            };
+
+            return new BadRequestObjectResult(envelope);
+        };
     });
 
 // The GlobalExceptionHandler writes its body with HttpResponse.WriteAsJsonAsync, which reads
@@ -47,7 +78,7 @@ app.UseForwardedHeaders();
 if (app.Environment.IsDevelopment())
 {
     app.MapOpenApi();
-    app.MapScalarApiReference(options => 
+    app.MapScalarApiReference(options =>
     {
         options.WithTitle("Magizine Admin API");
     });
@@ -56,15 +87,15 @@ if (app.Environment.IsDevelopment())
 // empty delegate => use the IExceptionHandler implementations registered above
 app.UseExceptionHandler(_ => { });
 
+// CORS runs before HttpsRedirection, RateLimiter, and Auth so preflights and error responses
+// carry the expected Access-Control-* headers for allowlisted origins.
+app.UseCors();
+
 app.UseHttpsRedirection();
 
 app.UseMagizineStaticFiles();
 
-// CORS runs after UseRouting (inserted automatically by WebApplication once endpoints are mapped)
-// and before authorization, so a preflight is answered by the CORS middleware instead of falling
-// through to a controller that rejects OPTIONS with 405. With an empty Cors:AllowedOrigins list
-// this permits no cross-origin browser calls, which is the intended state until a frontend exists.
-app.UseCors();
+app.UseRateLimiter();
 
 // Authentication must run BEFORE authorization: [Authorize] needs the principal that
 // UseAuthentication populates. Reversed, every policy evaluates as anonymous and

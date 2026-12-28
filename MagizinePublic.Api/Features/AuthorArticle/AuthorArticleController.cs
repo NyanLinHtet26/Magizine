@@ -1,33 +1,39 @@
 using Magizine.Shared.Models.RequestArticle;
+using Magizine.Shared.Security;
 using Magizine.Shared.Services;
+using MagizinePublic.Api.Security;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
-namespace MagizineAuthor.Api.Features.Article;
+namespace MagizinePublic.Api.Features.AuthorArticle;
 
-[Authorize]
+[Authorize(Policy = MagizineClaims.AuthorDeskPolicy)]
 [ApiController]
-[Route("api/author/article")]
-public sealed class ArticleController : ControllerBase
+[Route("api/public/author/article")]
+public sealed class AuthorArticleController : ControllerBase
 {
-    private readonly ArticleService _articleService;
+    private readonly AuthorArticleService _authorArticleService;
+    private readonly ICurrentAuthor _currentAuthor;
 
-    public ArticleController(ArticleService articleService)
+    public AuthorArticleController(
+        AuthorArticleService authorArticleService,
+        ICurrentAuthor currentAuthor)
     {
-        _articleService = articleService;
+        _authorArticleService = authorArticleService;
+        _currentAuthor = currentAuthor;
     }
 
     [HttpPost("Detail")]
     public async Task<IActionResult> GetMyArticleById([FromBody] RequestArticleDetailReqModel reqModel, CancellationToken ct)
     {
-        var result = await _articleService.GetMyArticleByIdAsync(reqModel, ct);
+        var result = await _authorArticleService.GetMyArticleByIdAsync(_currentAuthor.AuthorId, reqModel, ct);
         return Ok(result);
     }
 
     [HttpPost("List")]
     public async Task<IActionResult> GetMyArticles([FromBody] RequestArticleListReqModel reqModel, CancellationToken ct)
     {
-        var result = await _articleService.GetMyArticlesAsync(reqModel, ct);
+        var result = await _authorArticleService.GetMyArticlesAsync(_currentAuthor.AuthorId, reqModel, ct);
         return Ok(result);
     }
 
@@ -36,7 +42,7 @@ public sealed class ArticleController : ControllerBase
     [RequestFormLimits(MultipartBodyLengthLimit = FileStorageExtensions.MaxMultipartRequestSizeBytes)]
     public async Task<IActionResult> Create([FromForm] CreateRequestArticleReqModel reqModel, CancellationToken ct)
     {
-        var result = await _articleService.CreateArticleAsync(reqModel, ct);
+        var result = await _authorArticleService.CreateArticleAsync(_currentAuthor.AuthorId, reqModel, ct);
         return Ok(result);
     }
 
@@ -45,21 +51,21 @@ public sealed class ArticleController : ControllerBase
     [RequestFormLimits(MultipartBodyLengthLimit = FileStorageExtensions.MaxMultipartRequestSizeBytes)]
     public async Task<IActionResult> Update([FromForm] UpdateRequestArticleReqModel reqModel, CancellationToken ct)
     {
-        var result = await _articleService.UpdateArticleAsync(reqModel, ct);
+        var result = await _authorArticleService.UpdateArticleAsync(_currentAuthor.AuthorId, reqModel, ct);
         return Ok(result);
     }
 
     [HttpPost("SubmitForReview")]
     public async Task<IActionResult> SubmitForReview([FromBody] RequestArticleDetailReqModel reqModel, CancellationToken ct)
     {
-        var result = await _articleService.SubmitForReviewAsync(reqModel, ct);
+        var result = await _authorArticleService.SubmitForReviewAsync(_currentAuthor.AuthorId, reqModel, ct);
         return Ok(result);
     }
 
     [HttpPost("Delete")]
     public async Task<IActionResult> Delete([FromBody] RequestArticleDetailReqModel reqModel, CancellationToken ct)
     {
-        var result = await _articleService.DeleteMyArticleAsync(reqModel, ct);
+        var result = await _authorArticleService.DeleteMyArticleAsync(_currentAuthor.AuthorId, reqModel, ct);
         return Ok(result);
     }
 }

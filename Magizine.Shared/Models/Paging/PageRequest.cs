@@ -24,7 +24,10 @@ public sealed record PageRequest
     /// <summary>Hard ceiling on page size to protect the database and response size.</summary>
     public const int MaxPageSize = 100;
 
-    /// <summary>1-based page number. Always >= 1.</summary>
+    /// <summary>Hard ceiling on 1-based page number to prevent integer overflow in SQL OFFSET.</summary>
+    public const int MaxPage = 10_000;
+
+    /// <summary>1-based page number. Always in [1, MaxPage].</summary>
     public int Page { get; init; }
 
     /// <summary>Items per page. Always in [1, MaxPageSize].</summary>
@@ -37,6 +40,7 @@ public sealed record PageRequest
         var ps = pageSize.GetValueOrDefault(DefaultPageSize);
 
         if (p < 1) p = DefaultPage;
+        if (p > MaxPage) p = MaxPage;
         if (ps < 1) ps = DefaultPageSize;
         if (ps > MaxPageSize) ps = MaxPageSize;
 

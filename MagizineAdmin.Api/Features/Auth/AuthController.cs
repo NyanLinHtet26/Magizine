@@ -6,6 +6,7 @@ using Magizine.Shared.Security;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 
 namespace MagizineAdmin.Api.Features.Auth;
 
@@ -24,6 +25,7 @@ public sealed class AuthController : ControllerBase
     }
 
     [AllowAnonymous]
+    [EnableRateLimiting("auth-strict")]
     [HttpPost("Login")]
     public async Task<IActionResult> Login([FromBody] AdminLoginReqModel reqModel, CancellationToken ct)
     {
@@ -47,6 +49,7 @@ public sealed class AuthController : ControllerBase
     }
 
     [AllowAnonymous]
+    [EnableRateLimiting("auth-refresh")]
     [HttpPost("Refresh")]
     public async Task<IActionResult> Refresh([FromBody] RefreshTokenReqModel? reqModel, CancellationToken ct)
     {
@@ -86,7 +89,7 @@ public sealed class AuthController : ControllerBase
         return Ok(result);
     }
 
-    [Authorize]
+    [Authorize(Policy = MagizineClaims.StaffPolicy)]
     [HttpGet("Me")]
     [HttpPost("Me")]
     public async Task<IActionResult> GetMe(CancellationToken ct)
@@ -95,7 +98,7 @@ public sealed class AuthController : ControllerBase
         return Ok(result);
     }
 
-    [Authorize]
+    [Authorize(Policy = MagizineClaims.StaffPolicy)]
     [HttpPost("UpdateProfile")]
     public async Task<IActionResult> UpdateProfile([FromBody] UpdateAdminProfileReqModel reqModel, CancellationToken ct)
     {
@@ -103,7 +106,8 @@ public sealed class AuthController : ControllerBase
         return Ok(result);
     }
 
-    [Authorize]
+    [Authorize(Policy = MagizineClaims.StaffPolicy)]
+    [EnableRateLimiting("auth-strict")]
     [HttpPost("ChangePassword")]
     public async Task<IActionResult> ChangePassword([FromBody] ChangeAdminPasswordReqModel reqModel, CancellationToken ct)
     {

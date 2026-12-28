@@ -10,7 +10,7 @@ namespace Magizine.Tests.Paging;
 public sealed class PagingTests
 {
     [Fact]
-    public void PageRequest_Create_DefaultsToPage1Size20()
+    public void PageRequest_Create_DefaultsToPage1Size10()
     {
         var req = PageRequest.Create(null, null);
 
@@ -46,6 +46,15 @@ public sealed class PagingTests
     }
 
     [Fact]
+    public void PageRequest_Create_ClampsPageAboveMaxToPreventOffsetOverflow()
+    {
+        var req = PageRequest.Create(int.MaxValue, PageRequest.MaxPageSize);
+        req.Page.Should().Be(PageRequest.MaxPage);
+        req.Offset.Should().Be((PageRequest.MaxPage - 1) * PageRequest.MaxPageSize);
+        req.Offset.Should().BeGreaterThanOrEqualTo(0);
+    }
+
+    [Fact]
     public void PageRequest_Create_ComputesOffsetCorrectly()
     {
         PageRequest.Create(1, 20).Offset.Should().Be(0);
@@ -57,7 +66,7 @@ public sealed class PagingTests
     public void PageRequest_Constants_AreCorrect()
     {
         PageRequest.DefaultPage.Should().Be(1);
-        PageRequest.DefaultPageSize.Should().Be(20);
+        PageRequest.DefaultPageSize.Should().Be(10);
         PageRequest.MaxPageSize.Should().Be(100);
     }
 

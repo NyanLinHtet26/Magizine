@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 
 namespace Magizine.DataBase.Models;
@@ -15,14 +15,6 @@ public partial class TblAdmin
 
     public string Role { get; set; } = null!;
 
-    public string? RefreshTokenHash { get; set; }
-
-    public DateTimeOffset? RefreshTokenExpiresAt { get; set; }
-
-    public string? PreviousRefreshTokenHash { get; set; }
-
-    public DateTimeOffset? PreviousRefreshTokenExpiresAt { get; set; }
-
     public DateTimeOffset? LastLoginAt { get; set; }
 
     public bool IsActive { get; set; }
@@ -36,6 +28,16 @@ public partial class TblAdmin
     public DateTimeOffset? DeletedAt { get; set; }
 
     public string? DeletedByAdminId { get; set; }
+
+    public string? RefreshTokenHash { get; set; }
+
+    public DateTimeOffset? RefreshTokenExpiresAt { get; set; }
+
+    public string? PreviousRefreshTokenHash { get; set; }
+
+    public DateTimeOffset? PreviousRefreshTokenExpiresAt { get; set; }
+
+    public string? ActiveSessionId { get; set; }
 
     public virtual TblAdmin? DeletedByAdmin { get; set; }
 
@@ -63,9 +65,9 @@ public partial class TblAdmin
 
     public virtual ICollection<TblNotification> TblNotificationRecipientAdmins { get; set; } = new List<TblNotification>();
 
+    public virtual ICollection<TblReader> TblReaders { get; set; } = new List<TblReader>();
+
     public virtual ICollection<TblRequestArticle> TblRequestArticleDeletedByAdmins { get; set; } = new List<TblRequestArticle>();
 
     public virtual ICollection<TblRequestArticle> TblRequestArticleReviewedByAdmins { get; set; } = new List<TblRequestArticle>();
-
-    public virtual ICollection<TblReader> TblReaders { get; set; } = new List<TblReader>();
 }

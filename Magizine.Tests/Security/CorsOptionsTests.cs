@@ -68,6 +68,18 @@ public sealed class CorsOptionsTests
         act.Should().Throw<InvalidOperationException>().WithMessage("*not an absolute http(s) origin*");
     }
 
+    [Theory]
+    [InlineData("https://app.example.com/path")]
+    [InlineData("https://app.example.com?a=1")]
+    [InlineData("https://app.example.com#section")]
+    [InlineData("https://user:pass@app.example.com")]
+    public void CorsOptions_Validate_ThrowsOnPathQueryFragmentOrUserInfo(string invalidOrigin)
+    {
+        var opts = new CorsOptions { AllowedOrigins = [invalidOrigin] };
+        var act = () => opts.Validate("TestApp");
+        act.Should().Throw<InvalidOperationException>().WithMessage("*no path, query, fragment, or userinfo*");
+    }
+
     [Fact]
     public void CorsOptions_Validate_ReturnsSelfForChaining()
     {

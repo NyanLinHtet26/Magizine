@@ -82,7 +82,14 @@ public sealed class BookmarkService
                 };
 
                 _db.TblReaderBookmarks.Add(newBookmark);
-                await _db.SaveChangesAsync(ct);
+                try
+                {
+                    await _db.SaveChangesAsync(ct);
+                }
+                catch (DbUpdateException ex) when (IsUniqueViolation(ex))
+                {
+                    _db.Entry(newBookmark).State = EntityState.Detached;
+                }
                 isBookmarked = true;
                 message = "Article bookmarked successfully.";
             }
@@ -144,7 +151,14 @@ public sealed class BookmarkService
                 };
 
                 _db.TblReaderBookmarks.Add(newBookmark);
-                await _db.SaveChangesAsync(ct);
+                try
+                {
+                    await _db.SaveChangesAsync(ct);
+                }
+                catch (DbUpdateException ex) when (IsUniqueViolation(ex))
+                {
+                    _db.Entry(newBookmark).State = EntityState.Detached;
+                }
             }
 
             var count = await _db.TblReaderBookmarks
@@ -252,8 +266,11 @@ public sealed class BookmarkService
                     "Authentication is required to view your bookmarks.");
             }
 
+            var pageReq = PageRequest.Create(req.Page, req.PageSize);
+
             var query = _db.TblReaderBookmarks
                 .AsNoTracking()
+                .AsSplitQuery()
                 .Include(b => b.Article)
                     .ThenInclude(a => a.ArticleCategory)
                 .Include(b => b.Article)
@@ -277,22 +294,22 @@ public sealed class BookmarkService
 
             var totalCount = await query.CountAsync(ct);
 
-            var page = Math.Max(1, req.Page);
-            var pageSize = Math.Clamp(req.PageSize, 1, 100);
-
             var bookmarks = await query
                 .OrderByDescending(b => b.CreatedAt)
-                .Skip((page - 1) * pageSize)
-                .Take(pageSize)
+                .Skip(pageReq.Offset)
+                .Take(pageReq.PageSize)
                 .ToListAsync(ct);
 
             var articleIds = bookmarks.Select(b => b.ArticleId).ToList();
 
-            var counts = await _db.TblReaderBookmarks
-                .Where(b => articleIds.Contains(b.ArticleId))
-                .GroupBy(b => b.ArticleId)
-                .Select(g => new { ArticleId = g.Key, Count = g.Count() })
-                .ToDictionaryAsync(x => x.ArticleId, x => x.Count, ct);
+            var counts = articleIds.Count == 0
+                ? new Dictionary<string, int>()
+                : await _db.TblReaderBookmarks
+                    .AsNoTracking()
+                    .Where(b => articleIds.Contains(b.ArticleId))
+                    .GroupBy(b => b.ArticleId)
+                    .Select(g => new { ArticleId = g.Key, Count = g.Count() })
+                    .ToDictionaryAsync(x => x.ArticleId, x => x.Count, ct);
 
             var items = bookmarks.Select(b => new BookmarkedArticleResModel
             {
@@ -338,16 +355,8 @@ public sealed class BookmarkService
                 }
             }).ToList();
 
-            var totalPages = (int)Math.Ceiling(totalCount / (double)pageSize);
-
-            return Result<PagedResult<BookmarkedArticleResModel>>.Success(new PagedResult<BookmarkedArticleResModel>
-            {
-                Items = items,
-                TotalCount = totalCount,
-                Page = page,
-                PageSize = pageSize,
-                TotalPages = totalPages
-            });
+            return Result<PagedResult<BookmarkedArticleResModel>>.Success(
+                PagedResult<BookmarkedArticleResModel>.Create(items, totalCount, pageReq));
         }
         catch (Exception ex)
         {
@@ -357,4 +366,9 @@ public sealed class BookmarkService
                 e => _logger.LogError(e, "Error retrieving bookmarked articles for reader"));
         }
     }
+
+    private static bool IsUniqueViolation(DbUpdateException ex)
+        => (ex.InnerException is Microsoft.Data.SqlClient.SqlException sql && (sql.Number == 2601 || sql.Number == 2627))
+           || (ex.InnerException?.Message.Contains("UNIQUE KEY", StringComparison.OrdinalIgnoreCase) == true)
+           || (ex.InnerException?.Message.Contains("duplicate key", StringComparison.OrdinalIgnoreCase) == true);
 }

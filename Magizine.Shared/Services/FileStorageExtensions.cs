@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http.Features;
+using Microsoft.AspNetCore.StaticFiles;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.FileProviders;
@@ -9,7 +10,7 @@ namespace Magizine.Shared.Services;
 
 /// <summary>
 /// DI registration and static file middleware helpers for shared media storage across
-/// MagizineAdmin.Api, MagizineAuthor.Api, and MagizinePublic.Api.
+/// MagizineAdmin.Api and MagizinePublic.Api.
 /// </summary>
 public static class FileStorageExtensions
 {
@@ -31,25 +32,42 @@ public static class FileStorageExtensions
         });
 
         services.AddSingleton<IFileStorageService, LocalFileStorageService>();
+        services.AddSingleton<IStoryHtmlSanitizer, StoryHtmlSanitizer>();
         return services;
     }
 
     /// <summary>
-    /// Serves uploaded media files from the shared upload root at "/uploads" with
-    /// immutable 1-year browser/CDN caching headers (safe because every file has a unique ULID name).
+    /// Serves uploaded media files from the shared upload root at "/uploads" with strict
+    /// image-only MIME allowlisting, <c>X-Content-Type-Options: nosniff</c>, and immutable
+    /// 1-year browser/CDN caching headers (safe because every file has a unique ULID name).
     /// </summary>
     public static WebApplication UseMagizineStaticFiles(this WebApplication app)
     {
         var options = app.Services.GetRequiredService<IOptions<FileStorageOptions>>().Value;
         var uploadRoot = options.ResolveUploadRootPath(app.Environment.ContentRootPath);
 
+        var contentTypeProvider = new FileExtensionContentTypeProvider(
+            new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+            {
+                [".jpg"] = "image/jpeg",
+                [".jpeg"] = "image/jpeg",
+                [".png"] = "image/png",
+                [".webp"] = "image/webp"
+            });
+
+        var fileProvider = new PhysicalFileProvider(uploadRoot);
+        app.Lifetime.ApplicationStopping.Register(fileProvider.Dispose);
+
         app.UseStaticFiles(new StaticFileOptions
         {
-            FileProvider = new PhysicalFileProvider(uploadRoot),
+            FileProvider = fileProvider,
             RequestPath = options.RequestPath,
+            ContentTypeProvider = contentTypeProvider,
+            ServeUnknownFileTypes = false,
             OnPrepareResponse = ctx =>
             {
                 ctx.Context.Response.Headers["Cache-Control"] = "public, max-age=31536000, immutable";
+                ctx.Context.Response.Headers["X-Content-Type-Options"] = "nosniff";
             }
         });
 

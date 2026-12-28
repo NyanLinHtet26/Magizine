@@ -6,6 +6,7 @@ using Magizine.Shared.Models;
 using Magizine.Shared.Models.ArticleCategory;
 using Magizine.Shared.Models.Paging;
 using Magizine.Shared.Security;
+using Magizine.Shared.Services;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
@@ -20,20 +21,84 @@ namespace Magizine.Tests.Features.ArticleCategory;
 
 public class TestAuthHandler : AuthenticationHandler<AuthenticationSchemeOptions>
 {
-    public TestAuthHandler(IOptionsMonitor<AuthenticationSchemeOptions> options, 
-        ILoggerFactory logger, UrlEncoder encoder) 
+    public TestAuthHandler(IOptionsMonitor<AuthenticationSchemeOptions> options,
+        ILoggerFactory logger, UrlEncoder encoder)
         : base(options, logger, encoder)
     {
     }
 
     protected override Task<AuthenticateResult> HandleAuthenticateAsync()
     {
-        var claims = new[] { new Claim(MagizineClaims.Subject, "123") };
-        var identity = new ClaimsIdentity(claims, "Test");
+        var claims = new[]
+        {
+            new Claim(MagizineClaims.Subject, "01JADMIN000000000000000001"),
+            new Claim(MagizineClaims.Role, MagizineClaims.AdminRole)
+        };
+        var identity = new ClaimsIdentity(claims, "Test", MagizineClaims.Subject, MagizineClaims.Role);
         var principal = new ClaimsPrincipal(identity);
         var ticket = new AuthenticationTicket(principal, "TestScheme");
 
         return Task.FromResult(AuthenticateResult.Success(ticket));
+    }
+}
+
+internal sealed class InMemoryCategoryDapperService(MagizineDbContext db) : DapperService
+{
+    public override async Task<T?> GetFirstOrDefaultAsync<T>(string query, object? parameters = null) where T : default
+    {
+        if (query == "fn_get_article_category_by_id" && typeof(T) == typeof(ArticleCategoryResModel))
+        {
+            var id = parameters?.GetType().GetProperty("p_category_id")?.GetValue(parameters)?.ToString();
+            var item = await db.TblArticleCategories
+                .AsNoTracking()
+                .Where(c => c.ArticleCategoryId == id)
+                .Select(c => new ArticleCategoryResModel
+                {
+                    ArticleCategoryId = c.ArticleCategoryId,
+                    Name = c.Name,
+                    Slug = c.Slug,
+                    Description = c.Description,
+                    SortOrder = c.SortOrder,
+                    CreatedAt = c.CreatedAt,
+                    UpdatedAt = c.UpdatedAt
+                })
+                .FirstOrDefaultAsync();
+            return (T?)(object?)item;
+        }
+
+        return default;
+    }
+
+    public override async Task<PagedResult<T>> GetPagedListAsync<T>(
+        string query,
+        object? parameters,
+        string splitOn,
+        PageRequest pageReq)
+    {
+        if (query == "fn_get_article_category_list" && typeof(T) == typeof(ArticleCategoryResModel))
+        {
+            var total = await db.TblArticleCategories.CountAsync();
+            var items = await db.TblArticleCategories
+                .AsNoTracking()
+                .OrderBy(c => c.SortOrder)
+                .Skip(pageReq.Offset)
+                .Take(pageReq.PageSize)
+                .Select(c => new ArticleCategoryResModel
+                {
+                    ArticleCategoryId = c.ArticleCategoryId,
+                    Name = c.Name,
+                    Slug = c.Slug,
+                    Description = c.Description,
+                    SortOrder = c.SortOrder,
+                    CreatedAt = c.CreatedAt,
+                    UpdatedAt = c.UpdatedAt
+                })
+                .ToListAsync();
+
+            return PagedResult<T>.Create(items.Cast<T>().ToList(), total, pageReq);
+        }
+
+        return PagedResult<T>.Empty(pageReq.Page, pageReq.PageSize);
     }
 }
 
@@ -49,34 +114,43 @@ public class ArticleCategoryIntegrationTests : IClassFixture<WebApplicationFacto
 
     public ArticleCategoryIntegrationTests(WebApplicationFactory<Program> factory)
     {
+        var dbName = $"IntegrationDb_{Guid.NewGuid():N}";
         _factory = factory.WithWebHostBuilder(builder =>
         {
             builder.ConfigureTestServices(services =>
             {
-                // Remove existing DbContext configurations
-                var descriptors = services.Where(d => d.ServiceType == typeof(DbContextOptions<MagizineDbContext>) || d.ServiceType == typeof(DbContextOptions)).ToList();
+                var descriptors = services
+                    .Where(d =>
+                        d.ServiceType == typeof(DbContextOptions<MagizineDbContext>) ||
+                        d.ServiceType == typeof(DbContextOptions) ||
+                        d.ServiceType == typeof(DapperService))
+                    .ToList();
                 foreach (var d in descriptors)
                 {
                     services.Remove(d);
                 }
-                
+
                 var connectionDescriptor = services.SingleOrDefault(d => d.ServiceType == typeof(System.Data.Common.DbConnection));
                 if (connectionDescriptor != null) services.Remove(connectionDescriptor);
 
-                // Add InMemory database with a dedicated internal service provider to avoid Npgsql conflict
                 var provider = new ServiceCollection()
                     .AddEntityFrameworkInMemoryDatabase()
                     .BuildServiceProvider();
 
                 services.AddDbContext<MagizineDbContext>(options =>
                 {
-                    options.UseInMemoryDatabase("IntegrationDb");
+                    options.UseInMemoryDatabase(dbName);
                     options.UseInternalServiceProvider(provider);
                 });
 
-                // Override authentication
-                services.AddAuthentication("TestScheme")
-                        .AddScheme<AuthenticationSchemeOptions, TestAuthHandler>("TestScheme", options => { });
+                services.AddScoped<DapperService, InMemoryCategoryDapperService>();
+
+                services.AddAuthentication(options =>
+                    {
+                        options.DefaultAuthenticateScheme = "TestScheme";
+                        options.DefaultChallengeScheme = "TestScheme";
+                    })
+                    .AddScheme<AuthenticationSchemeOptions, TestAuthHandler>("TestScheme", _ => { });
             });
         });
 
@@ -84,8 +158,7 @@ public class ArticleCategoryIntegrationTests : IClassFixture<WebApplicationFacto
         {
             AllowAutoRedirect = false
         });
-        
-        // Ensure default auth header
+
         _client.DefaultRequestHeaders.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("TestScheme");
     }
 
@@ -112,8 +185,7 @@ public class ArticleCategoryIntegrationTests : IClassFixture<WebApplicationFacto
     [Fact]
     public async Task List_ShouldReturnPagedResults()
     {
-        // Setup initial data
-        var req = new CreateArticleCategoryReqModel { Name = "List Test" };
+        var req = new CreateArticleCategoryReqModel { Name = "List Test", SortOrder = 2 };
         await _client.PostAsJsonAsync("/api/admin/article-category/Create", req);
 
         var pageReq = new PageRequest { Page = 1, PageSize = 10 };
@@ -129,11 +201,12 @@ public class ArticleCategoryIntegrationTests : IClassFixture<WebApplicationFacto
     [Fact]
     public async Task Detail_ShouldReturnCorrectData()
     {
-        var req = new CreateArticleCategoryReqModel { Name = "Detail Test" };
+        var req = new CreateArticleCategoryReqModel { Name = "Detail Test", SortOrder = 3 };
         var createResponse = await _client.PostAsJsonAsync("/api/admin/article-category/Create", req);
         var createResult = await createResponse.Content.ReadFromJsonAsync<Result<ArticleCategoryResModel>>(_jsonOptions);
-        
-        var detailReq = new ArticleCategoryDetailReqModel { ArticleCategoryId = createResult!.Data!.ArticleCategoryId };
+        Assert.True(createResult!.IsSuccess, $"Create failed: {createResult.RespCode} - {createResult.RespDesp}");
+
+        var detailReq = new ArticleCategoryDetailReqModel { ArticleCategoryId = createResult.Data!.ArticleCategoryId };
         var response = await _client.PostAsJsonAsync("/api/admin/article-category/Detail", detailReq);
         response.EnsureSuccessStatusCode();
 

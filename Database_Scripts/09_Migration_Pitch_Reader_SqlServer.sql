@@ -1,6 +1,12 @@
 -- Ties a public pitch to the magazine account that sent it.
 -- Pitched rows wait for the desk. Kept rows stay as history and are not published.
 
+USE MagizineDB;
+GO
+SET QUOTED_IDENTIFIER ON;
+SET ANSI_NULLS ON;
+GO
+
 IF COL_LENGTH('dbo.Tbl_RequestArticle', 'ReaderId') IS NULL
 BEGIN
     ALTER TABLE dbo.Tbl_RequestArticle ADD ReaderId VARCHAR(26) NULL;

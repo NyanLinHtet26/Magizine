@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 
 namespace Magizine.DataBase.Models;
@@ -43,7 +43,13 @@ public partial class TblReader
 
     public string? DeletedByAdminId { get; set; }
 
+    public string? ActiveSessionId { get; set; }
+
     public virtual TblAdmin? DeletedByAdmin { get; set; }
 
+    public virtual TblAuthor? TblAuthor { get; set; }
+
     public virtual ICollection<TblReaderBookmark> TblReaderBookmarks { get; set; } = new List<TblReaderBookmark>();
+
+    public virtual ICollection<TblRequestArticle> TblRequestArticles { get; set; } = new List<TblRequestArticle>();
 }

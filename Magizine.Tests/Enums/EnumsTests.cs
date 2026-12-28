@@ -20,15 +20,16 @@ public sealed class EnumsTests
     [Fact]
     public void EnumRequestArticleStatus_HasExpectedMembers()
     {
-        Enum.GetNames<EnumRequestArticleStatus>().Should().BeEquivalentTo("Draft", "Submitted", "Approved", "Rejected");
-        Enum.GetValues<EnumRequestArticleStatus>().Should().HaveCount(4);
+        Enum.GetNames<EnumRequestArticleStatus>().Should().BeEquivalentTo(
+            "Draft", "Submitted", "Approved", "Rejected", "Pitched", "Kept", "Declined");
+        Enum.GetValues<EnumRequestArticleStatus>().Should().HaveCount(7);
     }
 
     [Fact]
     public void EnumAdminRole_HasExpectedMembers()
     {
-        Enum.GetNames<EnumAdminRole>().Should().BeEquivalentTo("SuperAdmin", "Admin", "Editor");
-        Enum.GetValues<EnumAdminRole>().Should().HaveCount(3);
+        Enum.GetNames<EnumAdminRole>().Should().BeEquivalentTo("Admin", "Editor");
+        Enum.GetValues<EnumAdminRole>().Should().HaveCount(2);
     }
 
     [Fact]
@@ -53,7 +54,7 @@ public sealed class EnumsTests
     }
 
     [Fact]
-    public void TotalEnumMemberCount_Is32()
+    public void TotalEnumMemberCount_Is34()
     {
         var total = Enum.GetNames<EnumArticleStatus>().Length
             + Enum.GetNames<EnumRequestArticleStatus>().Length
@@ -62,7 +63,7 @@ public sealed class EnumsTests
             + Enum.GetNames<EnumAdPlacement>().Length
             + Enum.GetNames<EnumRelatedEntityType>().Length;
 
-        total.Should().Be(32);
+        total.Should().Be(34);
     }
 
     [Fact]
@@ -128,6 +129,22 @@ public sealed class EnumsTests
     {
         "Unknown".TryToEnum(out EnumArticleStatus result).Should().BeFalse();
         result.Should().Be(default);
+    }
+
+    [Theory]
+    [InlineData("999")]
+    [InlineData("-1")]
+    [InlineData("0")]
+    [InlineData("+1")]
+    public void EnumExtensions_RejectsNumericStrings(string numericInput)
+    {
+        numericInput.TryToEnum(out EnumArticleStatus parsed).Should().BeFalse();
+        parsed.Should().Be(default);
+
+        var act = () => numericInput.ToEnum<EnumArticleStatus>();
+        act.Should().Throw<FormatException>();
+
+        numericInput.ToEnumOrDefault(EnumArticleStatus.Draft).Should().Be(EnumArticleStatus.Draft);
     }
 
     [Fact]

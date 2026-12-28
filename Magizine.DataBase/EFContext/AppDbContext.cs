@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using Microsoft.EntityFrameworkCore;
 
@@ -31,17 +31,17 @@ public partial class AppDbContext : DbContext
 
     public virtual DbSet<TblNotification> TblNotifications { get; set; }
 
-    public virtual DbSet<TblRequestArticle> TblRequestArticles { get; set; }
-
     public virtual DbSet<TblReader> TblReaders { get; set; }
 
     public virtual DbSet<TblReaderBookmark> TblReaderBookmarks { get; set; }
+
+    public virtual DbSet<TblRequestArticle> TblRequestArticles { get; set; }
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         modelBuilder.Entity<TblAboutAndAppDatum>(entity =>
         {
-            entity.HasKey(e => e.AppDataId).HasName("PK__Tbl_Abou__4E459D2F3B499A0A");
+            entity.HasKey(e => e.AppDataId).HasName("PK__Tbl_Abou__4E459D2F8DF4E2CD");
 
             entity.ToTable("Tbl_AboutAndAppData");
 
@@ -64,7 +64,7 @@ public partial class AppDbContext : DbContext
 
         modelBuilder.Entity<TblAd>(entity =>
         {
-            entity.HasKey(e => e.AdId).HasName("PK__Tbl_Ads__7130D5AEDA122729");
+            entity.HasKey(e => e.AdId).HasName("PK__Tbl_Ads__7130D5AEF8C10C6E");
 
             entity.ToTable("Tbl_Ads");
 
@@ -99,9 +99,13 @@ public partial class AppDbContext : DbContext
 
         modelBuilder.Entity<TblAdmin>(entity =>
         {
-            entity.HasKey(e => e.AdminId).HasName("PK__Tbl_Admi__719FE488946908E5");
+            entity.HasKey(e => e.AdminId).HasName("PK__Tbl_Admi__719FE48881485301");
 
             entity.ToTable("Tbl_Admin");
+
+            entity.HasIndex(e => e.PreviousRefreshTokenHash, "IX_Tbl_Admin_PreviousRefreshTokenHash").HasFilter("([PreviousRefreshTokenHash] IS NOT NULL AND [IsDeleted]=(0))");
+
+            entity.HasIndex(e => e.RefreshTokenHash, "IX_Tbl_Admin_RefreshTokenHash").HasFilter("([RefreshTokenHash] IS NOT NULL AND [IsDeleted]=(0))");
 
             entity.HasIndex(e => e.Email, "UX_Tbl_Admin_Email_NotDeleted")
                 .IsUnique()
@@ -111,13 +115,10 @@ public partial class AppDbContext : DbContext
                 .IsUnique()
                 .HasFilter("([IsDeleted]=(0))");
 
-            entity.HasIndex(e => e.RefreshTokenHash, "IX_Tbl_Admin_RefreshTokenHash")
-                .HasFilter("([RefreshTokenHash] IS NOT NULL AND [IsDeleted]=(0))");
-
-            entity.HasIndex(e => e.PreviousRefreshTokenHash, "IX_Tbl_Admin_PreviousRefreshTokenHash")
-                .HasFilter("([PreviousRefreshTokenHash] IS NOT NULL AND [IsDeleted]=(0))");
-
             entity.Property(e => e.AdminId)
+                .HasMaxLength(26)
+                .IsUnicode(false);
+            entity.Property(e => e.ActiveSessionId)
                 .HasMaxLength(26)
                 .IsUnicode(false);
             entity.Property(e => e.CreatedAt).HasDefaultValueSql("(sysdatetimeoffset())", "DF_Admin_CreatedAt");
@@ -127,8 +128,8 @@ public partial class AppDbContext : DbContext
             entity.Property(e => e.Email).HasMaxLength(100);
             entity.Property(e => e.IsActive).HasDefaultValue(true, "DF_Admin_IsActive");
             entity.Property(e => e.PasswordHash).HasMaxLength(255);
-            entity.Property(e => e.RefreshTokenHash).HasMaxLength(128);
             entity.Property(e => e.PreviousRefreshTokenHash).HasMaxLength(128);
+            entity.Property(e => e.RefreshTokenHash).HasMaxLength(128);
             entity.Property(e => e.Role)
                 .HasMaxLength(30)
                 .HasDefaultValue("Editor", "DF_Admin_Role");
@@ -141,7 +142,7 @@ public partial class AppDbContext : DbContext
 
         modelBuilder.Entity<TblArticle>(entity =>
         {
-            entity.HasKey(e => e.ArticleId).HasName("PK__Tbl_Arti__9C6270E8ABD2F021");
+            entity.HasKey(e => e.ArticleId).HasName("PK__Tbl_Arti__9C6270E86F7DC625");
 
             entity.ToTable("Tbl_Article");
 
@@ -197,7 +198,7 @@ public partial class AppDbContext : DbContext
 
         modelBuilder.Entity<TblArticleCategory>(entity =>
         {
-            entity.HasKey(e => e.ArticleCategoryId).HasName("PK__Tbl_Arti__E0B6094314D46408");
+            entity.HasKey(e => e.ArticleCategoryId).HasName("PK__Tbl_Arti__E0B60943DDFB22F7");
 
             entity.ToTable("Tbl_ArticleCategory");
 
@@ -227,7 +228,7 @@ public partial class AppDbContext : DbContext
 
         modelBuilder.Entity<TblArticlePhoto>(entity =>
         {
-            entity.HasKey(e => e.ArticlePhotoId).HasName("PK__Tbl_Arti__8083531A0FB1A6A2");
+            entity.HasKey(e => e.ArticlePhotoId).HasName("PK__Tbl_Arti__8083531A2B9D6085");
 
             entity.ToTable("Tbl_ArticlePhoto");
 
@@ -269,23 +270,25 @@ public partial class AppDbContext : DbContext
 
         modelBuilder.Entity<TblAuthor>(entity =>
         {
-            entity.HasKey(e => e.AuthorId).HasName("PK__Tbl_Auth__70DAFC34D71EC286");
+            entity.HasKey(e => e.AuthorId).HasName("PK__Tbl_Auth__70DAFC342D7CCBE5");
 
             entity.ToTable("Tbl_Author");
+
+            entity.HasIndex(e => e.PreviousRefreshTokenHash, "IX_Tbl_Author_PreviousRefreshTokenHash").HasFilter("([PreviousRefreshTokenHash] IS NOT NULL AND [IsDeleted]=(0))");
+
+            entity.HasIndex(e => e.RefreshTokenHash, "IX_Tbl_Author_RefreshTokenHash").HasFilter("([RefreshTokenHash] IS NOT NULL AND [IsDeleted]=(0))");
 
             entity.HasIndex(e => e.Email, "UX_Tbl_Author_Email_NotDeleted")
                 .IsUnique()
                 .HasFilter("([IsDeleted]=(0))");
 
+            entity.HasIndex(e => e.ReaderId, "UX_Tbl_Author_ReaderId")
+                .IsUnique()
+                .HasFilter("([ReaderId] IS NOT NULL AND [IsDeleted]=(0))");
+
             entity.HasIndex(e => e.Slug, "UX_Tbl_Author_Slug_NotDeleted")
                 .IsUnique()
                 .HasFilter("([IsDeleted]=(0))");
-
-            entity.HasIndex(e => e.RefreshTokenHash, "IX_Tbl_Author_RefreshTokenHash")
-                .HasFilter("([RefreshTokenHash] IS NOT NULL AND [IsDeleted]=(0))");
-
-            entity.HasIndex(e => e.PreviousRefreshTokenHash, "IX_Tbl_Author_PreviousRefreshTokenHash")
-                .HasFilter("([PreviousRefreshTokenHash] IS NOT NULL AND [IsDeleted]=(0))");
 
             entity.Property(e => e.AuthorId)
                 .HasMaxLength(26)
@@ -302,8 +305,11 @@ public partial class AppDbContext : DbContext
             entity.Property(e => e.LastName).HasMaxLength(50);
             entity.Property(e => e.PasswordHash).HasMaxLength(255);
             entity.Property(e => e.PhotoUrl).HasMaxLength(300);
-            entity.Property(e => e.RefreshTokenHash).HasMaxLength(128);
             entity.Property(e => e.PreviousRefreshTokenHash).HasMaxLength(128);
+            entity.Property(e => e.ReaderId)
+                .HasMaxLength(26)
+                .IsUnicode(false);
+            entity.Property(e => e.RefreshTokenHash).HasMaxLength(128);
             entity.Property(e => e.Slug).HasMaxLength(100);
             entity.Property(e => e.Title).HasMaxLength(100);
             entity.Property(e => e.TwitterUrl).HasMaxLength(300);
@@ -312,11 +318,15 @@ public partial class AppDbContext : DbContext
             entity.HasOne(d => d.DeletedByAdmin).WithMany(p => p.TblAuthors)
                 .HasForeignKey(d => d.DeletedByAdminId)
                 .HasConstraintName("FK_Author_DeletedByAdmin");
+
+            entity.HasOne(d => d.Reader).WithOne(p => p.TblAuthor)
+                .HasForeignKey<TblAuthor>(d => d.ReaderId)
+                .HasConstraintName("FK_Author_Reader");
         });
 
         modelBuilder.Entity<TblContactMessage>(entity =>
         {
-            entity.HasKey(e => e.ContactMessageId).HasName("PK__Tbl_Cont__2B0D4DFCE16A209A");
+            entity.HasKey(e => e.ContactMessageId).HasName("PK__Tbl_Cont__2B0D4DFCE79054E9");
 
             entity.ToTable("Tbl_ContactMessage");
 
@@ -347,7 +357,7 @@ public partial class AppDbContext : DbContext
 
         modelBuilder.Entity<TblNewsletter>(entity =>
         {
-            entity.HasKey(e => e.NewsletterId).HasName("PK__Tbl_News__34A1DFFDCD7CE8F4");
+            entity.HasKey(e => e.NewsletterId).HasName("PK__Tbl_News__34A1DFFD7B3F82BA");
 
             entity.ToTable("Tbl_Newsletter");
 
@@ -374,7 +384,7 @@ public partial class AppDbContext : DbContext
 
         modelBuilder.Entity<TblNotification>(entity =>
         {
-            entity.HasKey(e => e.NotificationId).HasName("PK__Tbl_Noti__20CF2E125CA7FA45");
+            entity.HasKey(e => e.NotificationId).HasName("PK__Tbl_Noti__20CF2E12B58D505F");
 
             entity.ToTable("Tbl_Notification");
 
@@ -416,9 +426,85 @@ public partial class AppDbContext : DbContext
                 .HasConstraintName("FK_Notification_Author");
         });
 
+        modelBuilder.Entity<TblReader>(entity =>
+        {
+            entity.HasKey(e => e.ReaderId).HasName("PK__Tbl_Read__8E67A5E147945E4F");
+
+            entity.ToTable("Tbl_Reader");
+
+            entity.HasIndex(e => e.PreviousRefreshTokenHash, "IX_Tbl_Reader_PreviousRefreshTokenHash").HasFilter("([PreviousRefreshTokenHash] IS NOT NULL AND [IsDeleted]=(0))");
+
+            entity.HasIndex(e => e.RefreshTokenHash, "IX_Tbl_Reader_RefreshTokenHash").HasFilter("([RefreshTokenHash] IS NOT NULL AND [IsDeleted]=(0))");
+
+            entity.HasIndex(e => e.Email, "UX_Tbl_Reader_Email_NotDeleted")
+                .IsUnique()
+                .HasFilter("([IsDeleted]=(0))");
+
+            entity.HasIndex(e => e.Username, "UX_Tbl_Reader_Username_NotDeleted")
+                .IsUnique()
+                .HasFilter("([IsDeleted]=(0))");
+
+            entity.Property(e => e.ReaderId)
+                .HasMaxLength(26)
+                .IsUnicode(false);
+            entity.Property(e => e.ActiveSessionId)
+                .HasMaxLength(26)
+                .IsUnicode(false);
+            entity.Property(e => e.AvatarUrl).HasMaxLength(300);
+            entity.Property(e => e.Bio).HasMaxLength(300);
+            entity.Property(e => e.CreatedAt).HasDefaultValueSql("(sysdatetimeoffset())", "DF_Reader_CreatedAt");
+            entity.Property(e => e.DeletedByAdminId)
+                .HasMaxLength(26)
+                .IsUnicode(false);
+            entity.Property(e => e.Email).HasMaxLength(100);
+            entity.Property(e => e.FirstName).HasMaxLength(50);
+            entity.Property(e => e.IsActive).HasDefaultValue(true, "DF_Reader_IsActive");
+            entity.Property(e => e.LastName).HasMaxLength(50);
+            entity.Property(e => e.PasswordHash).HasMaxLength(255);
+            entity.Property(e => e.PreviousRefreshTokenHash).HasMaxLength(128);
+            entity.Property(e => e.RefreshTokenHash).HasMaxLength(128);
+            entity.Property(e => e.Username).HasMaxLength(50);
+
+            entity.HasOne(d => d.DeletedByAdmin).WithMany(p => p.TblReaders)
+                .HasForeignKey(d => d.DeletedByAdminId)
+                .HasConstraintName("FK_Reader_DeletedByAdmin");
+        });
+
+        modelBuilder.Entity<TblReaderBookmark>(entity =>
+        {
+            entity.HasKey(e => e.ReaderBookmarkId).HasName("PK__Tbl_Read__45734BDB2CF7F524");
+
+            entity.ToTable("Tbl_ReaderBookmark");
+
+            entity.HasIndex(e => e.ArticleId, "IX_Tbl_ReaderBookmark_ArticleId");
+
+            entity.HasIndex(e => new { e.ReaderId, e.CreatedAt }, "IX_Tbl_ReaderBookmark_ReaderId_CreatedAt").IsDescending(false, true);
+
+            entity.HasIndex(e => new { e.ReaderId, e.ArticleId }, "UQ_ReaderBookmark_Reader_Article").IsUnique();
+
+            entity.Property(e => e.ReaderBookmarkId)
+                .HasMaxLength(26)
+                .IsUnicode(false);
+            entity.Property(e => e.ArticleId)
+                .HasMaxLength(26)
+                .IsUnicode(false);
+            entity.Property(e => e.CreatedAt).HasDefaultValueSql("(sysdatetimeoffset())", "DF_ReaderBookmark_CreatedAt");
+            entity.Property(e => e.ReaderId)
+                .HasMaxLength(26)
+                .IsUnicode(false);
+
+            entity.HasOne(d => d.Article).WithMany(p => p.TblReaderBookmarks)
+                .HasForeignKey(d => d.ArticleId)
+                .HasConstraintName("FK_ReaderBookmark_Article");
+
+            entity.HasOne(d => d.Reader).WithMany(p => p.TblReaderBookmarks)
+                .HasForeignKey(d => d.ReaderId)
+                .HasConstraintName("FK_ReaderBookmark_Reader");
+        });
+
         modelBuilder.Entity<TblRequestArticle>(entity =>
         {
-            entity.HasKey(e => e.RequestArticleId).HasName("PK__Tbl_Requ__A90A9A15CC88F413");
+            entity.HasKey(e => e.RequestArticleId).HasName("PK__Tbl_Requ__A90A9A15A3838F42");
 
             entity.ToTable("Tbl_RequestArticle");
 
@@ -427,6 +513,8 @@ public partial class AppDbContext : DbContext
             entity.HasIndex(e => e.ArticleCategoryId, "IX_Tbl_RequestArticle_CategoryId");
 
             entity.HasIndex(e => new { e.IsDeleted, e.DeletedAt }, "IX_Tbl_RequestArticle_Cleanup").HasFilter("([IsDeleted]=(1))");
+
+            entity.HasIndex(e => e.ReaderId, "IX_Tbl_RequestArticle_ReaderId");
 
             entity.HasIndex(e => e.Status, "IX_Tbl_RequestArticle_Status").HasFilter("([IsDeleted]=(0))");
 
@@ -452,6 +540,9 @@ public partial class AppDbContext : DbContext
             entity.Property(e => e.PhotoCredit).HasMaxLength(100);
             entity.Property(e => e.PhotoUrl).HasMaxLength(300);
             entity.Property(e => e.PublishedArticleId)
+                .HasMaxLength(26)
+                .IsUnicode(false);
+            entity.Property(e => e.ReaderId)
                 .HasMaxLength(26)
                 .IsUnicode(false);
             entity.Property(e => e.ReviewedByAdminId)
@@ -482,85 +573,13 @@ public partial class AppDbContext : DbContext
                 .HasForeignKey(d => d.PublishedArticleId)
                 .HasConstraintName("FK_RequestArticle_Article");
 
+            entity.HasOne(d => d.Reader).WithMany(p => p.TblRequestArticles)
+                .HasForeignKey(d => d.ReaderId)
+                .HasConstraintName("FK_RequestArticle_Reader");
+
             entity.HasOne(d => d.ReviewedByAdmin).WithMany(p => p.TblRequestArticleReviewedByAdmins)
                 .HasForeignKey(d => d.ReviewedByAdminId)
                 .HasConstraintName("FK_RequestArticle_ReviewedByAdmin");
-        });
-
-        modelBuilder.Entity<TblReader>(entity =>
-        {
-            entity.HasKey(e => e.ReaderId);
-
-            entity.ToTable("Tbl_Reader");
-
-            entity.HasIndex(e => e.Username, "UX_Tbl_Reader_Username_NotDeleted")
-                .IsUnique()
-                .HasFilter("([IsDeleted]=(0))");
-
-            entity.HasIndex(e => e.Email, "UX_Tbl_Reader_Email_NotDeleted")
-                .IsUnique()
-                .HasFilter("([IsDeleted]=(0))");
-
-            entity.HasIndex(e => e.RefreshTokenHash, "IX_Tbl_Reader_RefreshTokenHash")
-                .HasFilter("([RefreshTokenHash] IS NOT NULL AND [IsDeleted]=(0))");
-
-            entity.HasIndex(e => e.PreviousRefreshTokenHash, "IX_Tbl_Reader_PreviousRefreshTokenHash")
-                .HasFilter("([PreviousRefreshTokenHash] IS NOT NULL AND [IsDeleted]=(0))");
-
-            entity.Property(e => e.ReaderId)
-                .HasMaxLength(26)
-                .IsUnicode(false);
-            entity.Property(e => e.FirstName).HasMaxLength(50);
-            entity.Property(e => e.LastName).HasMaxLength(50);
-            entity.Property(e => e.Username).HasMaxLength(50);
-            entity.Property(e => e.Email).HasMaxLength(100);
-            entity.Property(e => e.PasswordHash).HasMaxLength(255);
-            entity.Property(e => e.AvatarUrl).HasMaxLength(300);
-            entity.Property(e => e.Bio).HasMaxLength(300);
-            entity.Property(e => e.RefreshTokenHash).HasMaxLength(128);
-            entity.Property(e => e.PreviousRefreshTokenHash).HasMaxLength(128);
-            entity.Property(e => e.IsActive).HasDefaultValue(true, "DF_Reader_IsActive");
-            entity.Property(e => e.CreatedAt).HasDefaultValueSql("(sysdatetimeoffset())", "DF_Reader_CreatedAt");
-            entity.Property(e => e.DeletedByAdminId)
-                .HasMaxLength(26)
-                .IsUnicode(false);
-
-            entity.HasOne(d => d.DeletedByAdmin).WithMany(p => p.TblReaders)
-                .HasForeignKey(d => d.DeletedByAdminId)
-                .HasConstraintName("FK_Reader_DeletedByAdmin");
-        });
-
-        modelBuilder.Entity<TblReaderBookmark>(entity =>
-        {
-            entity.HasKey(e => e.ReaderBookmarkId);
-
-            entity.ToTable("Tbl_ReaderBookmark");
-
-            entity.HasIndex(e => new { e.ReaderId, e.ArticleId }, "UQ_ReaderBookmark_Reader_Article")
-                .IsUnique();
-
-            entity.HasIndex(e => new { e.ReaderId, e.CreatedAt }, "IX_Tbl_ReaderBookmark_ReaderId_CreatedAt");
-
-            entity.HasIndex(e => e.ArticleId, "IX_Tbl_ReaderBookmark_ArticleId");
-
-            entity.Property(e => e.ReaderBookmarkId)
-                .HasMaxLength(26)
-                .IsUnicode(false);
-            entity.Property(e => e.ReaderId)
-                .HasMaxLength(26)
-                .IsUnicode(false);
-            entity.Property(e => e.ArticleId)
-                .HasMaxLength(26)
-                .IsUnicode(false);
-            entity.Property(e => e.CreatedAt).HasDefaultValueSql("(sysdatetimeoffset())", "DF_ReaderBookmark_CreatedAt");
-
-            entity.HasOne(d => d.Reader).WithMany(p => p.TblReaderBookmarks)
-                .HasForeignKey(d => d.ReaderId)
-                .HasConstraintName("FK_ReaderBookmark_Reader");
-
-            entity.HasOne(d => d.Article).WithMany(p => p.TblReaderBookmarks)
-                .HasForeignKey(d => d.ArticleId)
-                .HasConstraintName("FK_ReaderBookmark_Article");
         });
 
         OnModelCreatingPartial(modelBuilder);

@@ -19,6 +19,7 @@ public sealed class RequestArticleService
     private readonly PasswordHasher _passwordHasher;
     private readonly IHttpContextAccessor _httpContextAccessor;
     private readonly ILogger<RequestArticleService> _logger;
+    private readonly TimeProvider _timeProvider;
 
     private string? AuthorizedReaderId =>
         _httpContextAccessor.HttpContext?.User?.FindFirst(MagizineClaims.Subject)?.Value;
@@ -27,12 +28,14 @@ public sealed class RequestArticleService
         MagizineDbContext db,
         PasswordHasher passwordHasher,
         IHttpContextAccessor httpContextAccessor,
-        ILogger<RequestArticleService> logger)
+        ILogger<RequestArticleService> logger,
+        TimeProvider? timeProvider = null)
     {
         _db = db;
         _passwordHasher = passwordHasher;
         _httpContextAccessor = httpContextAccessor;
         _logger = logger;
+        _timeProvider = timeProvider ?? TimeProvider.System;
     }
 
     public async Task<Result<string>> SubmitPitchAsync(SubmitPitchReqModel req, CancellationToken ct = default)
@@ -47,7 +50,7 @@ public sealed class RequestArticleService
 
             if (await WritingIsOpenAsync(reader.ReaderId, ct))
             {
-                return Result<string>.Error("ME#400", "Writing is already open on this account. Draft from your desk.");
+                return Result<string>.Error(JsonResource.Validation, "Writing is already open on this account. Draft from your desk.");
             }
 
             var title = req.ProposedTitle?.Trim() ?? "";
@@ -55,22 +58,22 @@ public sealed class RequestArticleService
 
             if (title.Length is < 1 or > 200)
             {
-                return Result<string>.Error("ME#400", "Enter a title.");
+                return Result<string>.Error(JsonResource.Validation, "Enter a title.");
             }
 
             if (body.Length is < 1 or > 5000)
             {
-                return Result<string>.Error("ME#400", "Describe the story you want to write.");
+                return Result<string>.Error(JsonResource.Validation, "Describe the story you want to write.");
             }
 
             var categoryId = await ResolveCategoryIdAsync(req.ArticleCategoryId, ct);
             if (categoryId is null)
             {
-                return Result<string>.Error("ME#400", "Choose a section the magazine still publishes.");
+                return Result<string>.Error(JsonResource.Validation, "Choose a section the magazine still publishes.");
             }
 
             var authorId = await EnsureLettersDeskAsync(ct);
-            var now = DateTimeOffset.UtcNow;
+            var now = _timeProvider.GetUtcNow();
             var requestArticleId = Ulid.NewUlid().ToString();
             var slug = await UniqueSlugAsync(Slugify(title), ct);
 
@@ -95,7 +98,7 @@ public sealed class RequestArticleService
         }
         catch (Exception ex)
         {
-            return Result<string>.Error(ex, "ME#999", e => _logger.LogError(e, "Error saving a public pitch"));
+            return Result<string>.Error(ex, JsonResource.Fail, e => _logger.LogError(e, "Error saving a public pitch"));
         }
     }
 
@@ -126,7 +129,7 @@ public sealed class RequestArticleService
         }
         catch (Exception ex)
         {
-            return Result<List<MyPitchResModel>>.Error(ex, "ME#999", e => _logger.LogError(e, "Error listing pitches"));
+            return Result<List<MyPitchResModel>>.Error(ex, JsonResource.Fail, e => _logger.LogError(e, "Error listing pitches"));
         }
     }
 
@@ -156,12 +159,11 @@ public sealed class RequestArticleService
         if (!string.IsNullOrEmpty(trimmed))
         {
             var exists = await _db.TblArticleCategories
-                .AnyAsync(category => category.ArticleCategoryId == trimmed && !category.IsDeleted, ct);
+                .AnyAsync(category => category.ArticleCategoryId == trimmed, ct);
             return exists ? trimmed : null;
         }
 
         return await _db.TblArticleCategories
-            .Where(category => !category.IsDeleted)
             .OrderBy(category => category.SortOrder)
             .Select(category => category.ArticleCategoryId)
             .FirstOrDefaultAsync(ct);
@@ -170,7 +172,8 @@ public sealed class RequestArticleService
     private async Task<string> EnsureLettersDeskAsync(CancellationToken ct)
     {
         var existingId = await _db.TblAuthors
-            .Where(author => author.Slug == LettersDeskSlug && !author.IsDeleted)
+            .AsNoTracking()
+            .Where(author => author.Slug == LettersDeskSlug)
             .Select(author => author.AuthorId)
             .FirstOrDefaultAsync(ct);
 
@@ -190,13 +193,37 @@ public sealed class RequestArticleService
             Title = "Public pitches",
             IsApproved = false,
             IsActive = false,
-            CreatedAt = DateTimeOffset.UtcNow
+            CreatedAt = _timeProvider.GetUtcNow()
         };
 
         _db.TblAuthors.Add(author);
-        await _db.SaveChangesAsync(ct);
-        return author.AuthorId;
+        try
+        {
+            await _db.SaveChangesAsync(ct);
+            return author.AuthorId;
+        }
+        catch (DbUpdateException ex) when (IsUniqueViolation(ex))
+        {
+            _db.Entry(author).State = EntityState.Detached;
+            var racedId = await _db.TblAuthors
+                .AsNoTracking()
+                .Where(existing => existing.Slug == LettersDeskSlug)
+                .Select(existing => existing.AuthorId)
+                .FirstOrDefaultAsync(ct);
+
+            if (!string.IsNullOrEmpty(racedId))
+            {
+                return racedId;
+            }
+
+            throw;
+        }
     }
+
+    private static bool IsUniqueViolation(DbUpdateException ex)
+        => (ex.InnerException is Microsoft.Data.SqlClient.SqlException sql && (sql.Number == 2601 || sql.Number == 2627))
+           || (ex.InnerException?.Message.Contains("UNIQUE KEY", StringComparison.OrdinalIgnoreCase) == true)
+           || (ex.InnerException?.Message.Contains("duplicate key", StringComparison.OrdinalIgnoreCase) == true);
 
     private async Task<string> UniqueSlugAsync(string slug, CancellationToken ct)
     {

@@ -111,7 +111,7 @@ public sealed class PasswordHasherTests
 
     [Theory]
     [InlineData(9)]
-    [InlineData(16)]
+    [InlineData(21)]
     public void Constructor_ThrowsOnWorkFactorOutOfRange(int badFactor)
     {
         var act = () => new PasswordHasher(badFactor);
@@ -122,7 +122,7 @@ public sealed class PasswordHasherTests
     public void WorkFactorBounds_AreCorrect()
     {
         PasswordHasher.MinWorkFactor.Should().Be(10);
-        PasswordHasher.MaxWorkFactor.Should().Be(15);
+        PasswordHasher.MaxWorkFactor.Should().Be(20);
         PasswordHasher.DefaultWorkFactor.Should().Be(12);
         PasswordHasher.MaxPasswordBytes.Should().Be(72);
     }

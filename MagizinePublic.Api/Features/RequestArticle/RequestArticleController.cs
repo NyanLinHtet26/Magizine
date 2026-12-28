@@ -1,10 +1,12 @@
 using Magizine.Shared.Models;
+using Magizine.Shared.Security;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 
 namespace MagizinePublic.Api.Features.RequestArticle;
 
-[Authorize]
+[Authorize(Policy = MagizineClaims.ReaderPolicy)]
 [ApiController]
 [Route("api/public/requestarticle")]
 public sealed class RequestArticleController : ControllerBase
@@ -16,6 +18,7 @@ public sealed class RequestArticleController : ControllerBase
         _requestArticleService = requestArticleService;
     }
 
+    [EnableRateLimiting("pitch-submit")]
     [HttpPost("submit")]
     public async Task<ActionResult<Result<string>>> Submit([FromBody] SubmitPitchReqModel reqModel, CancellationToken ct)
     {

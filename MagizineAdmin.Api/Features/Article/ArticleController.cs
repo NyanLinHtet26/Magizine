@@ -1,11 +1,12 @@
 using Magizine.Shared.Models.Article;
+using Magizine.Shared.Security;
 using Magizine.Shared.Services;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
 namespace MagizineAdmin.Api.Features.Article;
 
-[Authorize]
+[Authorize(Policy = MagizineClaims.StaffPolicy)]
 [ApiController]
 [Route("api/admin/article")]
 public sealed class ArticleController : ControllerBase
@@ -31,6 +32,7 @@ public sealed class ArticleController : ControllerBase
         return Ok(result);
     }
 
+    [Authorize(Policy = MagizineClaims.AdminOnlyPolicy)]
     [HttpPost("Create")]
     [RequestSizeLimit(FileStorageExtensions.MaxMultipartRequestSizeBytes)]
     [RequestFormLimits(MultipartBodyLengthLimit = FileStorageExtensions.MaxMultipartRequestSizeBytes)]
@@ -40,6 +42,7 @@ public sealed class ArticleController : ControllerBase
         return Ok(result);
     }
 
+    [Authorize(Policy = MagizineClaims.AdminOnlyPolicy)]
     [HttpPost("Update")]
     [RequestSizeLimit(FileStorageExtensions.MaxMultipartRequestSizeBytes)]
     [RequestFormLimits(MultipartBodyLengthLimit = FileStorageExtensions.MaxMultipartRequestSizeBytes)]
@@ -49,6 +52,7 @@ public sealed class ArticleController : ControllerBase
         return Ok(result);
     }
 
+    [Authorize(Policy = MagizineClaims.AdminOnlyPolicy)]
     [HttpPost("ChangeStatus")]
     public async Task<IActionResult> ChangeStatus([FromBody] ChangeArticleStatusReqModel reqModel, CancellationToken ct)
     {
@@ -56,6 +60,7 @@ public sealed class ArticleController : ControllerBase
         return Ok(result);
     }
 
+    [Authorize(Policy = MagizineClaims.AdminOnlyPolicy)]
     [HttpPost("Delete")]
     public async Task<IActionResult> Delete([FromBody] ArticleDetailReqModel reqModel, CancellationToken ct)
     {
@@ -63,6 +68,7 @@ public sealed class ArticleController : ControllerBase
         return Ok(result);
     }
 
+    [Authorize(Policy = MagizineClaims.AdminOnlyPolicy)]
     [HttpPost("PurgeExpiredPhotos")]
     public async Task<IActionResult> PurgeExpiredPhotos([FromBody] PurgeExpiredPhotosReqModel reqModel, CancellationToken ct)
     {

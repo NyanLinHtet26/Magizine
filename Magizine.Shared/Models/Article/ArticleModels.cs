@@ -1,3 +1,4 @@
+using System.ComponentModel.DataAnnotations;
 using Magizine.Shared.Models.Paging;
 using Microsoft.AspNetCore.Http;
 
@@ -10,9 +11,15 @@ namespace Magizine.Shared.Models.Article;
 /// </summary>
 public sealed class ArticlePhotoUploadItem
 {
+    [Required]
     public IFormFile File { get; set; } = null!;
+
+    [StringLength(200)]
     public string? Caption { get; set; }
+
+    [StringLength(100)]
     public string? Credit { get; set; }
+
     public int SortOrder { get; set; }
 }
 
@@ -72,30 +79,48 @@ public sealed class ArticleResModel
 
 public sealed class ArticleDetailReqModel
 {
+    [Required]
+    [StringLength(26)]
     public string ArticleId { get; set; } = null!;
 }
 
 public sealed class CreateArticleReqModel
 {
+    [Required]
+    [StringLength(200)]
     public string Title { get; set; } = null!;
+
+    [StringLength(400)]
     public string? SubTitle { get; set; }
+
     public string? Body { get; set; }
 
     /// <summary>Optional cover photo file uploaded directly via multipart/form-data (max 5 MB).</summary>
     public IFormFile? CoverPhoto { get; set; }
 
     /// <summary>Fallback or external cover photo URL if no CoverPhoto file is uploaded.</summary>
+    [StringLength(300)]
     public string? PhotoUrl { get; set; }
+
+    [StringLength(200)]
     public string? PhotoCaption { get; set; }
+
+    [StringLength(100)]
     public string? PhotoCredit { get; set; }
 
     /// <summary>Structured gallery photo items (max 10 items per request).</summary>
     public List<ArticlePhotoUploadItem>? GalleryItems { get; set; }
     
+    [Required]
+    [StringLength(26)]
     public string ArticleCategoryId { get; set; } = null!;
+
+    [Required]
+    [StringLength(26)]
     public string AuthorId { get; set; } = null!;
     
     // Status can be set to "Draft" or "Published" upon creation.
+    [StringLength(20)]
     public string Status { get; set; } = "Draft"; 
     public bool IsFeatured { get; set; }
     public bool IsSpotlight { get; set; }
@@ -103,17 +128,33 @@ public sealed class CreateArticleReqModel
 
 public sealed class UpdateArticleReqModel
 {
+    [Required]
+    [StringLength(26)]
     public string ArticleId { get; set; } = null!;
+
+    [Required]
+    [StringLength(200)]
     public string Title { get; set; } = null!;
+
+    [StringLength(400)]
     public string? SubTitle { get; set; }
+
     public string? Body { get; set; }
 
     /// <summary>Optional new cover photo file to replace the existing cover photo.</summary>
     public IFormFile? CoverPhoto { get; set; }
 
+    /// <summary>Explicitly removes the current cover photo when true (only allowed when no gallery photos remain).</summary>
+    public bool RemoveCover { get; set; }
+
     /// <summary>Existing or external cover photo URL if CoverPhoto file is not uploaded.</summary>
+    [StringLength(300)]
     public string? PhotoUrl { get; set; }
+
+    [StringLength(200)]
     public string? PhotoCaption { get; set; }
+
+    [StringLength(100)]
     public string? PhotoCredit { get; set; }
 
     /// <summary>New gallery photos to append to this article.</summary>
@@ -122,16 +163,27 @@ public sealed class UpdateArticleReqModel
     /// <summary>26-char ULIDs of existing Tbl_ArticlePhoto rows to soft-delete during update.</summary>
     public List<string>? RemoveArticlePhotoIds { get; set; }
     
+    [Required]
+    [StringLength(26)]
     public string ArticleCategoryId { get; set; } = null!;
+
+    [Required]
+    [StringLength(26)]
     public string AuthorId { get; set; } = null!;
 }
 
 public sealed class ChangeArticleStatusReqModel
 {
+    [Required]
+    [StringLength(26)]
     public string ArticleId { get; set; } = null!;
+
+    [Required]
+    [StringLength(20)]
     public string Status { get; set; } = null!;
-    public bool IsFeatured { get; set; }
-    public bool IsSpotlight { get; set; }
+
+    public bool? IsFeatured { get; set; }
+    public bool? IsSpotlight { get; set; }
 }
 
 public sealed class ArticleListReqModel

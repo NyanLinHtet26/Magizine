@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 
 namespace Magizine.DataBase.Models;
@@ -13,7 +13,7 @@ public partial class TblReaderBookmark
 
     public DateTimeOffset CreatedAt { get; set; }
 
-    public virtual TblReader Reader { get; set; } = null!;
-
     public virtual TblArticle Article { get; set; } = null!;
+
+    public virtual TblReader Reader { get; set; } = null!;
 }

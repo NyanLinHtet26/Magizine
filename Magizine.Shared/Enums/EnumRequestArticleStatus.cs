@@ -28,5 +28,8 @@ public enum EnumRequestArticleStatus
     Pitched,
 
     /// <summary>Another pitch from the same account was commissioned. Kept for the record.</summary>
-    Kept
+    Kept,
+
+    /// <summary>A reader pitch declined by the desk. Kept separate from Rejected manuscripts.</summary>
+    Declined
 }

@@ -10,7 +10,7 @@
 
   <ItemGroup>
     <PackageReference Include="Microsoft.AspNetCore.Mvc.Testing" Version="10.0.12" />
-    <PackageReference Include="Microsoft.EntityFrameworkCore.InMemory" Version="10.0.12" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore.InMemory" Version="10.0.15" />
     <PackageReference Include="Moq" Version="4.21.0" />
     <PackageReference Include="xunit" Version="2.9.2" />
     <PackageReference Include="xunit.runner.visualstudio" Version="3.0.0" />
@@ -21,6 +21,9 @@
   <ItemGroup>
     <ProjectReference Include="..\Magizine.Shared\Magizine.Shared.csproj" />
     <ProjectReference Include="..\MagizineAdmin.Api\MagizineAdmin.Api.csproj" />
+    <ProjectReference Include="..\MagizinePublic.Api\MagizinePublic.Api.csproj">
+      <Aliases>PublicApi</Aliases>
+    </ProjectReference>
     <ProjectReference Include="..\Magizine.DataBase\Magizine.DataBase.csproj" />
   </ItemGroup>
 

@@ -59,6 +59,13 @@ public sealed class AuthService
     {
         try
         {
+            if (System.Text.Encoding.UTF8.GetByteCount(req.Password) > PasswordHasher.MaxPasswordBytes)
+            {
+                return Result<ReaderAuthTokenBundle>.Error(
+                    JsonResource.Validation,
+                    $"Password may not exceed {PasswordHasher.MaxPasswordBytes} bytes.");
+            }
+
             var email = req.Email.Trim().ToLowerInvariant();
 
             var isEmailTaken = await _db.TblReaders
@@ -119,6 +126,7 @@ public sealed class AuthService
                 PasswordHash = _passwordHasher.Hash(req.Password),
                 AvatarUrl = req.AvatarUrl?.Trim(),
                 Bio = req.Bio?.Trim(),
+                ActiveSessionId = accessToken.SessionId,
                 RefreshTokenHash = refreshToken.TokenHash,
                 RefreshTokenExpiresAt = refreshToken.ExpiresAt,
                 PreviousRefreshTokenHash = null,
@@ -155,7 +163,10 @@ public sealed class AuthService
         }
     }
 
-    public async Task<Result<ReaderAuthTokenBundle>> LoginAsync(ReaderLoginReqModel req, CancellationToken ct = default)
+    public Task<Result<ReaderAuthTokenBundle>> LoginAsync(ReaderLoginReqModel req, CancellationToken ct = default) =>
+        LoginAsync(req, ct, retriesLeft: 2);
+
+    private async Task<Result<ReaderAuthTokenBundle>> LoginAsync(ReaderLoginReqModel req, CancellationToken ct, int retriesLeft)
     {
         try
         {
@@ -193,6 +204,7 @@ public sealed class AuthService
                 MagizineClaims.ReaderRole);
             var refreshToken = _jwtTokenGenerator.GenerateRefreshToken();
 
+            reader.ActiveSessionId = accessToken.SessionId;
             reader.RefreshTokenHash = refreshToken.TokenHash;
             reader.RefreshTokenExpiresAt = refreshToken.ExpiresAt;
             reader.PreviousRefreshTokenHash = null;
@@ -216,6 +228,11 @@ public sealed class AuthService
             return CreateSuccess(
                 new ReaderAuthTokenBundle(response, refreshToken.Token),
                 "Signed in successfully.");
+        }
+        catch (DbUpdateConcurrencyException) when (retriesLeft > 0 && !ct.IsCancellationRequested)
+        {
+            _db.ChangeTracker.Clear();
+            return await LoginAsync(req, ct, retriesLeft - 1);
         }
         catch (Exception ex)
         {
@@ -256,8 +273,9 @@ public sealed class AuthService
                         "Your reader account is not active.");
                 }
 
-                if (reader.RefreshTokenExpiresAt == null || reader.RefreshTokenExpiresAt <= now)
+                if (reader.ActiveSessionId is null || reader.RefreshTokenExpiresAt == null || reader.RefreshTokenExpiresAt <= now)
                 {
+                    reader.ActiveSessionId = null;
                     reader.RefreshTokenHash = null;
                     reader.RefreshTokenExpiresAt = null;
                     reader.PreviousRefreshTokenHash = null;
@@ -276,7 +294,8 @@ public sealed class AuthService
                 var newAccess = _jwtTokenGenerator.Generate(
                     reader.ReaderId,
                     reader.Username,
-                    MagizineClaims.ReaderRole);
+                    MagizineClaims.ReaderRole,
+                    reader.ActiveSessionId);
                 var newRefresh = _jwtTokenGenerator.GenerateRefreshToken();
 
                 reader.RefreshTokenHash = newRefresh.TokenHash;
@@ -318,7 +337,7 @@ public sealed class AuthService
                         "Your reader account is not active.");
                 }
 
-                if (graceReader.RefreshTokenExpiresAt == null || graceReader.RefreshTokenExpiresAt <= now)
+                if (graceReader.ActiveSessionId is null || graceReader.RefreshTokenExpiresAt == null || graceReader.RefreshTokenExpiresAt <= now)
                 {
                     return Result<ReaderAuthTokenBundle>.Error(
                         JsonResource.Unauthorized,
@@ -329,7 +348,8 @@ public sealed class AuthService
                 var graceAccess = _jwtTokenGenerator.Generate(
                     graceReader.ReaderId,
                     graceReader.Username,
-                    MagizineClaims.ReaderRole);
+                    MagizineClaims.ReaderRole,
+                    graceReader.ActiveSessionId);
 
                 _logger.LogInformation(
                     "Grace period refresh hit for ReaderId {ReaderId} within {GraceSeconds}s leeway window.",
@@ -396,6 +416,7 @@ public sealed class AuthService
 
             if (reader != null)
             {
+                reader.ActiveSessionId = null;
                 reader.RefreshTokenHash = null;
                 reader.RefreshTokenExpiresAt = null;
                 reader.PreviousRefreshTokenHash = null;
@@ -463,7 +484,10 @@ public sealed class AuthService
         }
     }
 
-    public async Task<Result<ReaderProfileResModel>> UpdateProfileAsync(UpdateReaderProfileReqModel req, CancellationToken ct = default)
+    public Task<Result<ReaderProfileResModel>> UpdateProfileAsync(UpdateReaderProfileReqModel req, CancellationToken ct = default) =>
+        UpdateProfileAsync(req, ct, retriesLeft: 2);
+
+    private async Task<Result<ReaderProfileResModel>> UpdateProfileAsync(UpdateReaderProfileReqModel req, CancellationToken ct, int retriesLeft)
     {
         try
         {
@@ -520,6 +544,11 @@ public sealed class AuthService
 
             return CreateSuccess(await MapProfileAsync(reader, ct), "Reader profile updated successfully.");
         }
+        catch (DbUpdateConcurrencyException) when (retriesLeft > 0 && !ct.IsCancellationRequested)
+        {
+            _db.ChangeTracker.Clear();
+            return await UpdateProfileAsync(req, ct, retriesLeft - 1);
+        }
         catch (Exception ex)
         {
             return Result<ReaderProfileResModel>.Error(
@@ -557,11 +586,26 @@ public sealed class AuthService
             if (!_passwordHasher.Verify(req.CurrentPassword, reader.PasswordHash))
             {
                 return Result<bool>.Error(
-                    JsonResource.Validation,
+                    JsonResource.Unauthorized,
                     "Current password is incorrect.");
             }
 
+            if (System.Text.Encoding.UTF8.GetByteCount(req.NewPassword) > PasswordHasher.MaxPasswordBytes)
+            {
+                return Result<bool>.Error(
+                    JsonResource.Validation,
+                    $"Password may not exceed {PasswordHasher.MaxPasswordBytes} bytes.");
+            }
+
+            if (_passwordHasher.Verify(req.NewPassword, reader.PasswordHash))
+            {
+                return Result<bool>.Error(
+                    JsonResource.Validation,
+                    "New password must be different from your current password.");
+            }
+
             reader.PasswordHash = _passwordHasher.Hash(req.NewPassword);
+            reader.ActiveSessionId = null;
             reader.RefreshTokenHash = null;
             reader.RefreshTokenExpiresAt = null;
             reader.PreviousRefreshTokenHash = null;

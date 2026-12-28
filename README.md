@@ -8,15 +8,14 @@ Backend solution for **L'ÉDITION**, an enterprise digital magazine and journali
 
 ## Solution Overview
 
-The solution consists of three specialized API gateways sharing a unified data and domain layer:
+The solution consists of two specialized API gateways sharing a unified data and domain layer:
 
 | Project | Role | Port (HTTP/HTTPS) | Description |
 |---|---|---|---|
-| **`MagizinePublic.Api`** | Reader Gateway | `5080` / `7080` | Public article feed, slug lookup, categories, and pitch submission. |
-| **`MagizineAuthor.Api`** | Author Gateway | `5267` / `7137` | Author draft workspace, draft revisions, and submission for review. |
-| **`MagizineAdmin.Api`** | Admin Gateway | `5024` / `7036` | Editorial governance, curation, categories, authors, and pitch reviews. |
+| **`MagizinePublic.Api`** | Public Reader & Author Gateway | `5080` / `7080` | Public article feed, slug lookup, categories, unified Reader auth & bookmarks, pitches, and policy-guarded Author desk (`/api/public/author/article/*`). |
+| **`MagizineAdmin.Api`** | Admin & Editor Gateway | `5024` / `7036` | Editorial back-office with role-separated `Admin` and `Editor` access for curation, categories, authors, and pitch/manuscript reviews. |
 | **`Magizine.DataBase`** | Command Layer | — | EF Core 10 data layer with global soft-delete query filters. |
-| **`Magizine.Shared`** | Query & Domain | — | Dapper stored-procedure runner (`DapperService`), `Result<T>` monad, JWT auth, DTOs. |
+| **`Magizine.Shared`** | Query & Domain | — | Dapper stored-procedure runner (`DapperService`), `Result<T>` monad, JWT auth, HTML sanitizer, file storage, DTOs. |
 | **`Magizine.Tests`** | Test Suite | — | xUnit, Moq, FluentAssertions unit and integration tests. |
 
 ---
@@ -46,9 +45,11 @@ Execute [`Database_Scripts/Full_Database_Script_SqlServer.sql`](Database_Scripts
 
 ### 2. Configure Secrets
 ```bash
-dotnet user-secrets set "ConnectionStrings:DefaultConnection" "Data Source=DESKTOP-BQIFN7K;Initial Catalog=MagizineDB;User ID=SA;Password=12345;TrustServerCertificate=True;Encrypt=True;MultipleActiveResultSets=True;" --project MagizineAdmin.Api
-dotnet user-secrets set "ConnectionStrings:DefaultConnection" "Data Source=DESKTOP-BQIFN7K;Initial Catalog=MagizineDB;User ID=SA;Password=12345;TrustServerCertificate=True;Encrypt=True;MultipleActiveResultSets=True;" --project MagizineAuthor.Api
-dotnet user-secrets set "ConnectionStrings:DefaultConnection" "Data Source=DESKTOP-BQIFN7K;Initial Catalog=MagizineDB;User ID=SA;Password=12345;TrustServerCertificate=True;Encrypt=True;MultipleActiveResultSets=True;" --project MagizinePublic.Api
+dotnet user-secrets set "ConnectionStrings:DefaultConnection" "Data Source=<sql-server-host>;Initial Catalog=MagizineDB;User ID=<db-user>;Password=<db-password>;TrustServerCertificate=True;Encrypt=True;MultipleActiveResultSets=True;" --project MagizineAdmin.Api
+dotnet user-secrets set "ConnectionStrings:DefaultConnection" "Data Source=<sql-server-host>;Initial Catalog=MagizineDB;User ID=<db-user>;Password=<db-password>;TrustServerCertificate=True;Encrypt=True;MultipleActiveResultSets=True;" --project MagizinePublic.Api
+
+dotnet user-secrets set "Jwt:Key" "<32+-byte-random-key-admin>" --project MagizineAdmin.Api
+dotnet user-secrets set "Jwt:Key" "<32+-byte-random-key-public>" --project MagizinePublic.Api
 ```
 
 ### 3. Database Scaffolding (When Tables Are Added or Changed)
@@ -66,9 +67,8 @@ Or via PowerShell:
 # Build solution
 ./skill.sh build
 
-# Run APIs
+# Run APIs (2-API Architecture)
 ./skill.sh run-admin     # http://localhost:5024/scalar/v1
-./skill.sh run-author    # http://localhost:5267/scalar/v1
 ./skill.sh run-public    # http://localhost:5080/scalar/v1
 ```
 
@@ -76,6 +76,7 @@ Or run directly with the `dotnet` CLI:
 ```bash
 dotnet build
 dotnet run --project MagizineAdmin.Api --launch-profile http
+dotnet run --project MagizinePublic.Api --launch-profile http
 ```
 
 ---
@@ -92,6 +93,5 @@ Use the included `./skill.sh` CLI script for common operations:
 | `./skill.sh test` | Run test suite with optimal timeout and network configuration |
 | `./skill.sh check-ulid` | Scan the codebase for legacy `long` ID usages |
 | `./skill.sh run-admin` | Launch `MagizineAdmin.Api` |
-| `./skill.sh run-author` | Launch `MagizineAuthor.Api` |
 | `./skill.sh run-public` | Launch `MagizinePublic.Api` |
 | `./skill.sh db-info` | Display database script summary and procedure manifest |

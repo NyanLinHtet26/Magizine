@@ -1,3 +1,4 @@
+using Magizine.Shared.JsonResources;
 using Magizine.Shared.Models;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
@@ -49,66 +50,92 @@ public sealed class LocalFileStorageService : IFileStorageService
     {
         if (file is null || file.Length == 0)
         {
-            return Result<string>.Error("ME#400", "Uploaded photo file is empty.");
+            return Result<string>.Error(JsonResource.Validation, "Uploaded photo file is empty.");
         }
 
         if (file.Length > _options.MaxFileSizeBytes)
         {
-            var maxMb = _options.MaxFileSizeBytes / (1024 * 1024);
-            return Result<string>.Error("ME#400", $"Photo file exceeds the maximum allowed size of {maxMb} MB.");
+            var maxMb = Math.Max(1, _options.MaxFileSizeBytes / (1024 * 1024));
+            return Result<string>.Error(JsonResource.Validation, $"Photo file exceeds the maximum allowed size of {maxMb} MB.");
+        }
+
+        if (string.IsNullOrWhiteSpace(folder))
+        {
+            return Result<string>.Error(JsonResource.Validation, "Media folder is required.");
         }
 
         var normalizedFolder = folder.Trim().ToLowerInvariant();
         if (!AllowedFolders.Contains(normalizedFolder))
         {
-            return Result<string>.Error("ME#400", $"Invalid media folder '{folder}'.");
+            return Result<string>.Error(JsonResource.Validation, $"Invalid media folder '{folder}'.");
         }
 
         var extension = Path.GetExtension(file.FileName)?.ToLowerInvariant() ?? string.Empty;
         if (!AllowedExtensions.Contains(extension))
         {
-            return Result<string>.Error("ME#400", "Only .jpg, .jpeg, .png, and .webp image files are allowed.");
+            return Result<string>.Error(JsonResource.Validation, "Only .jpg, .jpeg, .png, and .webp image files are allowed.");
         }
 
-        await using var inputStream = file.OpenReadStream();
-        if (!await HasValidImageSignatureAsync(inputStream, extension, ct))
-        {
-            return Result<string>.Error("ME#400", "File binary signature does not match a valid JPEG, PNG, or WebP image.");
-        }
-
-        inputStream.Position = 0;
-
-        var targetFolderPath = Path.Combine(_uploadRootPath, normalizedFolder);
-        Directory.CreateDirectory(targetFolderPath);
-
-        var fileName = $"{Ulid.NewUlid()}{extension}";
-        var physicalFilePath = Path.Combine(targetFolderPath, fileName);
+        await using var rawStream = file.OpenReadStream();
+        Stream inputStream = rawStream;
+        MemoryStream? bufferedStream = null;
 
         try
         {
-            await using var fileStream = new FileStream(
-                physicalFilePath,
-                FileMode.CreateNew,
-                FileAccess.Write,
-                FileShare.None,
-                bufferSize: 81920,
-                useAsync: true);
-
-            await inputStream.CopyToAsync(fileStream, ct);
-        }
-        catch (Exception ex)
-        {
-            if (File.Exists(physicalFilePath))
+            if (!rawStream.CanSeek)
             {
-                try { File.Delete(physicalFilePath); } catch { /* ignore cleanup failure */ }
+                bufferedStream = new MemoryStream((int)Math.Min(file.Length, _options.MaxFileSizeBytes));
+                await rawStream.CopyToAsync(bufferedStream, ct);
+                bufferedStream.Position = 0;
+                inputStream = bufferedStream;
             }
 
-            return Result<string>.Error(ex, "ME#999", e => _logger.LogError(e, "Failed to save uploaded photo to disk."));
-        }
+            if (!await HasValidImageSignatureAsync(inputStream, extension, ct))
+            {
+                return Result<string>.Error(JsonResource.Validation, "File binary signature does not match a valid JPEG, PNG, or WebP image.");
+            }
 
-        var requestPrefix = _options.RequestPath.TrimEnd('/');
-        var relativeUrl = $"{requestPrefix}/{normalizedFolder}/{fileName}";
-        return Result<string>.Success(data: relativeUrl);
+            inputStream.Position = 0;
+
+            var targetFolderPath = Path.Combine(_uploadRootPath, normalizedFolder);
+            Directory.CreateDirectory(targetFolderPath);
+
+            var fileName = $"{Ulid.NewUlid()}{extension}";
+            var physicalFilePath = Path.Combine(targetFolderPath, fileName);
+
+            try
+            {
+                await using var fileStream = new FileStream(
+                    physicalFilePath,
+                    FileMode.CreateNew,
+                    FileAccess.Write,
+                    FileShare.None,
+                    bufferSize: 81920,
+                    useAsync: true);
+
+                await inputStream.CopyToAsync(fileStream, ct);
+            }
+            catch (Exception ex)
+            {
+                if (File.Exists(physicalFilePath))
+                {
+                    try { File.Delete(physicalFilePath); } catch { /* ignore cleanup failure */ }
+                }
+
+                return Result<string>.Error(ex, JsonResource.Fail, e => _logger.LogError(e, "Failed to save uploaded photo to disk."));
+            }
+
+            var requestPrefix = _options.RequestPath.TrimEnd('/');
+            var relativeUrl = $"{requestPrefix}/{normalizedFolder}/{fileName}";
+            return Result<string>.Success(data: relativeUrl);
+        }
+        finally
+        {
+            if (bufferedStream is not null)
+            {
+                await bufferedStream.DisposeAsync();
+            }
+        }
     }
 
     public Task DeletePhotoAsync(string? photoUrl, CancellationToken ct = default)
@@ -129,7 +156,9 @@ public sealed class LocalFileStorageService : IFileStorageService
             .Replace('/', Path.DirectorySeparatorChar);
 
         var fullTargetPath = Path.GetFullPath(Path.Combine(_uploadRootPath, relativeSubPath));
-        var normalizedRoot = Path.GetFullPath(_uploadRootPath) + Path.DirectorySeparatorChar;
+        var normalizedRoot = Path.GetFullPath(_uploadRootPath)
+            .TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)
+            + Path.DirectorySeparatorChar;
 
         // Guard against directory traversal
         if (!fullTargetPath.StartsWith(normalizedRoot, StringComparison.OrdinalIgnoreCase))
@@ -164,7 +193,7 @@ public sealed class LocalFileStorageService : IFileStorageService
     private static async Task<bool> HasValidImageSignatureAsync(Stream stream, string extension, CancellationToken ct)
     {
         var header = new byte[12];
-        var bytesRead = await stream.ReadAsync(header.AsMemory(0, header.Length), ct);
+        var bytesRead = await stream.ReadAtLeastAsync(header, header.Length, throwOnEndOfStream: false, ct);
         if (bytesRead < 4)
         {
             return false;

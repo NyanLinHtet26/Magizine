@@ -6,6 +6,7 @@ using Magizine.Shared.Security;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 
 namespace MagizinePublic.Api.Features.Auth;
 
@@ -24,6 +25,7 @@ public sealed class AuthController : ControllerBase
     }
 
     [AllowAnonymous]
+    [EnableRateLimiting("auth-strict")]
     [HttpPost("Register")]
     public async Task<IActionResult> Register([FromBody] ReaderRegisterReqModel reqModel, CancellationToken ct)
     {
@@ -47,6 +49,7 @@ public sealed class AuthController : ControllerBase
     }
 
     [AllowAnonymous]
+    [EnableRateLimiting("auth-strict")]
     [HttpPost("Login")]
     public async Task<IActionResult> Login([FromBody] ReaderLoginReqModel reqModel, CancellationToken ct)
     {
@@ -70,6 +73,7 @@ public sealed class AuthController : ControllerBase
     }
 
     [AllowAnonymous]
+    [EnableRateLimiting("auth-refresh")]
     [HttpPost("Refresh")]
     public async Task<IActionResult> Refresh([FromBody] ReaderRefreshTokenReqModel? reqModel, CancellationToken ct)
     {
@@ -109,7 +113,7 @@ public sealed class AuthController : ControllerBase
         return Ok(result);
     }
 
-    [Authorize]
+    [Authorize(Policy = MagizineClaims.ReaderPolicy)]
     [HttpGet("Me")]
     [HttpPost("Me")]
     public async Task<IActionResult> GetMe(CancellationToken ct)
@@ -118,7 +122,7 @@ public sealed class AuthController : ControllerBase
         return Ok(result);
     }
 
-    [Authorize]
+    [Authorize(Policy = MagizineClaims.ReaderPolicy)]
     [HttpPost("UpdateProfile")]
     public async Task<IActionResult> UpdateProfile([FromBody] UpdateReaderProfileReqModel reqModel, CancellationToken ct)
     {
@@ -126,7 +130,8 @@ public sealed class AuthController : ControllerBase
         return Ok(result);
     }
 
-    [Authorize]
+    [Authorize(Policy = MagizineClaims.ReaderPolicy)]
+    [EnableRateLimiting("auth-strict")]
     [HttpPost("ChangePassword")]
     public async Task<IActionResult> ChangePassword([FromBody] ChangeReaderPasswordReqModel reqModel, CancellationToken ct)
     {

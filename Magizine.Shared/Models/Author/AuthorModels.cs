@@ -1,3 +1,4 @@
+using System.ComponentModel.DataAnnotations;
 using Magizine.Shared.Models.Paging;
 
 namespace Magizine.Shared.Models.Author;
@@ -24,42 +25,110 @@ public sealed class AuthorResModel
 
 public sealed class AuthorDetailReqModel
 {
+    [Required]
+    [StringLength(26)]
     public string AuthorId { get; set; } = null!;
 }
 
 public sealed class CreateAuthorReqModel
 {
+    [Required]
+    [StringLength(50)]
     public string FirstName { get; set; } = null!;
+
+    [Required]
+    [StringLength(50)]
     public string LastName { get; set; } = null!;
+
+    [Required]
+    [EmailAddress]
+    [StringLength(100)]
     public string Email { get; set; } = null!;
+
+    [Required]
+    [StringLength(72, MinimumLength = 6)]
     public string Password { get; set; } = null!;
+
+    [StringLength(100)]
     public string? Title { get; set; }
+
+    [StringLength(500)]
     public string? Bio { get; set; }
+
+    [StringLength(300)]
     public string? PhotoUrl { get; set; }
+
+    [StringLength(300)]
     public string? InstagramUrl { get; set; }
+
+    [StringLength(300)]
     public string? TwitterUrl { get; set; }
+
+    [StringLength(300)]
     public string? WebsiteUrl { get; set; }
+
+    /// <summary>Optional 26-char Reader ULID to explicitly link writing access on the unified Public account.</summary>
+    [StringLength(26)]
+    public string? ReaderId { get; set; }
 }
 
 public sealed class UpdateAuthorReqModel
 {
+    [Required]
+    [StringLength(26)]
     public string AuthorId { get; set; } = null!;
+
+    [Required]
+    [StringLength(50)]
     public string FirstName { get; set; } = null!;
+
+    [Required]
+    [StringLength(50)]
     public string LastName { get; set; } = null!;
+
+    [Required]
+    [EmailAddress]
+    [StringLength(100)]
     public string Email { get; set; } = null!;
+
+    [StringLength(100)]
     public string? Title { get; set; }
+
+    [StringLength(500)]
     public string? Bio { get; set; }
+
+    [StringLength(300)]
     public string? PhotoUrl { get; set; }
+
+    [StringLength(300)]
     public string? InstagramUrl { get; set; }
+
+    [StringLength(300)]
     public string? TwitterUrl { get; set; }
+
+    [StringLength(300)]
     public string? WebsiteUrl { get; set; }
 }
 
 public sealed class ChangeAuthorStatusReqModel
 {
+    [Required]
+    [StringLength(26)]
     public string AuthorId { get; set; } = null!;
+
     public bool IsApproved { get; set; }
     public bool IsActive { get; set; }
+}
+
+public sealed class LinkAuthorReaderReqModel
+{
+    [Required]
+    [StringLength(26)]
+    public string AuthorId { get; set; } = null!;
+
+    [Required]
+    [StringLength(26)]
+    public string ReaderId { get; set; } = null!;
 }
 
 public sealed class AuthorListReqModel

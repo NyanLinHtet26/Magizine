@@ -1,3 +1,4 @@
+using System.ComponentModel.DataAnnotations;
 using Magizine.Shared.Models.Article;
 using Magizine.Shared.Models.Paging;
 using Microsoft.AspNetCore.Http;
@@ -39,45 +40,76 @@ public sealed class RequestArticleResModel
 
 public sealed class RequestArticleDetailReqModel
 {
+    [Required]
+    [StringLength(26)]
     public string RequestArticleId { get; set; } = null!;
 }
 
 public sealed class CreateRequestArticleReqModel
 {
+    [Required]
+    [StringLength(200)]
     public string Title { get; set; } = null!;
+
+    [StringLength(400)]
     public string? SubTitle { get; set; }
+
     public string? Body { get; set; }
 
     /// <summary>Optional cover photo file uploaded directly via multipart/form-data (max 5 MB).</summary>
     public IFormFile? CoverPhoto { get; set; }
 
     /// <summary>Fallback or external cover photo URL if no CoverPhoto file is uploaded.</summary>
+    [StringLength(300)]
     public string? PhotoUrl { get; set; }
+
+    [StringLength(200)]
     public string? PhotoCaption { get; set; }
+
+    [StringLength(100)]
     public string? PhotoCredit { get; set; }
 
     /// <summary>Structured gallery photo items (max 10 items per request).</summary>
     public List<ArticlePhotoUploadItem>? GalleryItems { get; set; }
 
+    [Required]
+    [StringLength(26)]
     public string ArticleCategoryId { get; set; } = null!;
 
     /// <summary>Author can set "Draft" or "Submitted" (or "Submit") upon creation.</summary>
+    [StringLength(20)]
     public string Status { get; set; } = "Draft";
 }
 
 public sealed class UpdateRequestArticleReqModel
 {
+    [Required]
+    [StringLength(26)]
     public string RequestArticleId { get; set; } = null!;
+
+    [Required]
+    [StringLength(200)]
     public string Title { get; set; } = null!;
+
+    [StringLength(400)]
     public string? SubTitle { get; set; }
+
     public string? Body { get; set; }
 
     /// <summary>Optional new cover photo file to replace the existing cover photo.</summary>
     public IFormFile? CoverPhoto { get; set; }
 
+    /// <summary>Explicitly removes the current cover photo when true (only allowed when no gallery photos remain).</summary>
+    public bool RemoveCover { get; set; }
+
     /// <summary>Existing or external cover photo URL if CoverPhoto file is not uploaded.</summary>
+    [StringLength(300)]
     public string? PhotoUrl { get; set; }
+
+    [StringLength(200)]
     public string? PhotoCaption { get; set; }
+
+    [StringLength(100)]
     public string? PhotoCredit { get; set; }
 
     /// <summary>New gallery photos to append to this article request.</summary>
@@ -86,25 +118,37 @@ public sealed class UpdateRequestArticleReqModel
     /// <summary>26-char ULIDs of existing Tbl_ArticlePhoto rows to soft-delete during update.</summary>
     public List<string>? RemoveArticlePhotoIds { get; set; }
 
+    [Required]
+    [StringLength(26)]
     public string ArticleCategoryId { get; set; } = null!;
 
     /// <summary>Optional status update ("Draft" or "Submitted"). Editable until Admin marks it "Approved".</summary>
+    [StringLength(20)]
     public string? Status { get; set; }
 }
 
 public sealed class ReviewRequestArticleReqModel
 {
+    [Required]
+    [StringLength(26)]
     public string RequestArticleId { get; set; } = null!;
 
     /// <summary>"Approved" (auto-publishes to Tbl_Article with Status = 'Published') or "Rejected".</summary>
+    [Required]
+    [StringLength(20)]
     public string Status { get; set; } = null!;
+
+    [StringLength(500)]
     public string? AdminNotes { get; set; }
 
-    /// <summary>When approved, controls whether the published Tbl_Article is marked Featured.</summary>
+    /// <summary>When approved by an Admin, controls whether the published Tbl_Article is marked Featured.</summary>
     public bool IsFeatured { get; set; }
 
-    /// <summary>When approved, controls whether the published Tbl_Article is marked Spotlight.</summary>
+    /// <summary>When approved by an Admin, controls whether the published Tbl_Article is marked Spotlight.</summary>
     public bool IsSpotlight { get; set; }
+
+    /// <summary>Optional optimistic concurrency timestamp from the review detail view.</summary>
+    public DateTimeOffset? ExpectedUpdatedAt { get; set; }
 }
 
 public sealed class RequestArticleListReqModel

@@ -235,13 +235,13 @@ public sealed class RequestArticleService
                 .AsNoTracking()
                 .Where(reader => readerIds.Contains(reader.ReaderId))
                 .ToListAsync(ct);
-            var emails = readers.Select(reader => reader.Email.ToLower()).ToList();
-            var openEmails = await _db.TblAuthors
+            var openReaderIds = await _db.TblAuthors
                 .AsNoTracking()
-                .Where(author => emails.Contains(author.Email.ToLower()) && author.IsApproved && author.IsActive)
-                .Select(author => author.Email.ToLower())
+                .Where(author => author.ReaderId != null && readerIds.Contains(author.ReaderId) &&
+                                 author.IsApproved && author.IsActive)
+                .Select(author => author.ReaderId!)
                 .ToListAsync(ct);
-            var open = openEmails.ToHashSet(StringComparer.OrdinalIgnoreCase);
+            var open = openReaderIds.ToHashSet(StringComparer.Ordinal);
 
             var accounts = readers
                 .Select(reader => new WritingAccountResModel
@@ -249,7 +249,7 @@ public sealed class RequestArticleService
                     ReaderId = reader.ReaderId,
                     ReaderName = $"{reader.FirstName} {reader.LastName}".Trim(),
                     Email = reader.Email,
-                    WritingOpen = open.Contains(reader.Email),
+                    WritingOpen = reader.IsActive && open.Contains(reader.ReaderId),
                     Pitches = pitches
                         .Where(pitch => pitch.ReaderId == reader.ReaderId)
                         .Select(pitch => new WritingPitchResModel
@@ -330,6 +330,11 @@ public sealed class RequestArticleService
             }
 
             var author = await EnsureWritingAuthorAsync(reader, ct);
+            if (author is null)
+            {
+                return Result<string>.Error("ME#409",
+                    "An author profile already uses this email. Verify both accounts before linking their IDs.");
+            }
             chosen.AuthorId = author.AuthorId;
             chosen.Status = EnumRequestArticleStatus.Draft.ToDbString();
             chosen.Body = PlainPitch(chosen.Body);
@@ -358,16 +363,21 @@ public sealed class RequestArticleService
         }
     }
 
-    private async Task<TblAuthor> EnsureWritingAuthorAsync(TblReader reader, CancellationToken ct)
+    private async Task<TblAuthor?> EnsureWritingAuthorAsync(TblReader reader, CancellationToken ct)
     {
         var email = reader.Email.Trim().ToLowerInvariant();
-        var existing = await _db.TblAuthors.FirstOrDefaultAsync(author => author.Email == email, ct);
+        var existing = await _db.TblAuthors.FirstOrDefaultAsync(author => author.ReaderId == reader.ReaderId, ct);
         if (existing is not null)
         {
             existing.IsApproved = true;
             existing.IsActive = true;
             existing.UpdatedAt = DateTimeOffset.UtcNow;
             return existing;
+        }
+
+        if (await _db.TblAuthors.AnyAsync(author => author.Email == email, ct))
+        {
+            return null;
         }
 
         var slug = Slugify($"{reader.FirstName} {reader.LastName}");
@@ -380,6 +390,7 @@ public sealed class RequestArticleService
         var author = new TblAuthor
         {
             AuthorId = Ulid.NewUlid().ToString(),
+            ReaderId = reader.ReaderId,
             FirstName = reader.FirstName.Trim(),
             LastName = reader.LastName.Trim(),
             Email = email,

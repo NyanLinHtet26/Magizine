@@ -45,7 +45,7 @@ public sealed class RequestArticleService
                 return Result<string>.Error(JsonResource.Unauthorized, "Sign in before you send a pitch.");
             }
 
-            if (await WritingIsOpenAsync(reader.Email, ct))
+            if (await WritingIsOpenAsync(reader.ReaderId, ct))
             {
                 return Result<string>.Error("ME#400", "Writing is already open on this account. Draft from your desk.");
             }
@@ -143,11 +143,10 @@ public sealed class RequestArticleService
             ct);
     }
 
-    private Task<bool> WritingIsOpenAsync(string email, CancellationToken ct)
+    private Task<bool> WritingIsOpenAsync(string readerId, CancellationToken ct)
     {
-        var normalized = email.Trim().ToLowerInvariant();
         return _db.TblAuthors.AsNoTracking().AnyAsync(
-            author => author.Email == normalized && author.IsApproved && author.IsActive,
+            author => author.ReaderId == readerId && author.IsApproved && author.IsActive,
             ct);
     }
 

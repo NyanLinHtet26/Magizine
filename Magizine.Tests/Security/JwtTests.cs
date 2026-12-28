@@ -87,7 +87,7 @@ public sealed class JwtTests
         parameters.ValidAudience.Should().Be("aud");
         parameters.ValidateIssuerSigningKey.Should().BeTrue();
         parameters.ValidateLifetime.Should().BeTrue();
-        parameters.ClockSkew.Should().Be(TimeSpan.FromSeconds(30));
+        parameters.ClockSkew.Should().Be(TimeSpan.Zero);
         parameters.RequireExpirationTime.Should().BeTrue();
         parameters.RequireSignedTokens.Should().BeTrue();
         parameters.ValidAlgorithms.Should().ContainSingle(a => a == Microsoft.IdentityModel.Tokens.SecurityAlgorithms.HmacSha256);
@@ -100,8 +100,7 @@ public sealed class JwtTests
         {
             Issuer = "iss",
             Audience = "aud",
-            Key = new string('k', 64),
-            AccessTokenExpiryMinutes = 60
+            Key = new string('k', 64)
         };
 
         var generator = new JwtTokenGenerator(Options.Create(opts), TimeProvider.System);
@@ -118,6 +117,7 @@ public sealed class JwtTests
 
         jwt.Issuer.Should().Be("iss");
         jwt.Audiences.Should().Contain("aud");
+        (jwt.ValidTo - jwt.ValidFrom).Should().Be(TimeSpan.FromMinutes(30));
         jwt.Claims.Should().Contain(c => c.Type == "sub" && c.Value == "01JADMIN000000000000000001");
         jwt.Claims.Should().Contain(c => c.Type == "username" && c.Value == "adminuser");
         jwt.Claims.Should().Contain(c => c.Type == "role" && c.Value == "SuperAdmin");

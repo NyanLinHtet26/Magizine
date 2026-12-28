@@ -146,20 +146,6 @@ public static class FeatureManager
 
                 options.Events = new JwtBearerEvents
                 {
-                    OnMessageReceived = context =>
-                    {
-                        // Priority 1: Standard Authorization: Bearer <token> header.
-                        // Priority 2: Fallback to the HttpOnly author_access_token cookie for Browser SPAs.
-                        if (string.IsNullOrEmpty(context.Request.Headers.Authorization) &&
-                            context.Request.Cookies.TryGetValue(MagizineClaims.AuthorAccessTokenCookie, out var cookieToken) &&
-                            !string.IsNullOrWhiteSpace(cookieToken))
-                        {
-                            context.Token = cookieToken;
-                        }
-
-                        return Task.CompletedTask;
-                    },
-
                     OnTokenValidated = async context =>
                     {
                         var tokenType = context.Principal?.FindFirst(MagizineClaims.TokenType)?.Value;
@@ -185,9 +171,11 @@ public static class FeatureManager
                             ? null
                             : await db.TblAuthors.AsNoTracking()
                                 .FirstOrDefaultAsync(item =>
-                                    item.Email == reader.Email && item.IsApproved && item.IsActive);
+                                    item.ReaderId == reader.ReaderId && item.IsApproved && item.IsActive,
+                                    context.HttpContext.RequestAborted);
                         if (author == null)
                         {
+                            context.HttpContext.Items["AuthorDeskClosed"] = true;
                             context.Fail("Writing is not open on this account.");
                             return;
                         }
@@ -214,6 +202,14 @@ public static class FeatureManager
                     // spec-compliant client has no way to know it should send a token at all.
                     OnChallenge = async context =>
                     {
+                        if (context.HttpContext.Items.ContainsKey("AuthorDeskClosed"))
+                        {
+                            context.HandleResponse();
+                            await WriteAuthEnvelopeAsync(context.HttpContext, StatusCodes.Status403Forbidden,
+                                JsonResource.Forbidden, "Writing is not open on this account.", challenge: false);
+                            return;
+                        }
+
                         if (context.AuthenticateFailure is { } failure)
                         {
                             // The reason matters server-side but must not reach the client.
@@ -293,7 +289,7 @@ public static class FeatureManager
             ValidateIssuerSigningKey = true,
             IssuerSigningKeys = [authorJwt.ToSigningKey(), readerJwt.ToSigningKey()],
             ValidateLifetime = true,
-            ClockSkew = TimeSpan.FromSeconds(30),
+            ClockSkew = TimeSpan.Zero,
             RequireExpirationTime = true,
             RequireSignedTokens = true,
             ValidAlgorithms = [SecurityAlgorithms.HmacSha256],

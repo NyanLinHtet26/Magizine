@@ -2,7 +2,7 @@
 
 This guide covers the end-to-end integration of **Public Reader Authentication (`Tbl_Reader`)** in **`MagizinePublic.Api`** (`http://localhost:5080` / `https://localhost:7080`), including:
 - **Selective Public vs. Protected Access**: Public article & category reading remains 100% open (`[AllowAnonymous]`), while Reader profile, Bookmark, and Author Subscription actions use authenticated Reader sessions.
-- **Zero-Friction Registration (`POST /api/public/auth/Register`)**: Auto-activates the Reader (`IsActive = true`), auto-generates a unique `Username` if omitted, and immediately sets `HttpOnly` cookies (`reader_access_token` + `reader_refresh_token`) so the Reader is signed in right after registering.
+- **Zero-Friction Registration (`POST /api/public/auth/Register`)**: Auto-activates the Reader (`IsActive = true`), auto-generates a unique `Username` if omitted, and immediately sets the `reader_refresh_token` HttpOnly cookie so the Reader is signed in right after registering.
 - **Enterprise Concurrent Refresh (`POST /api/public/auth/Refresh`)**: Combines a **Frontend Mutex Queue Interceptor** with a **30-second Backend Grace Period (`PreviousRefreshTokenHash`)** for multi-tab safety.
 
 ---
@@ -11,14 +11,13 @@ This guide covers the end-to-end integration of **Public Reader Authentication (
 
 | Cookie / Token | Name | Scope (`Path`) | Lifetime | Security Flags |
 | :--- | :--- | :--- | :--- | :--- |
-| **Access Token Cookie** | `reader_access_token` | `/` | `60 minutes` | `HttpOnly`, `SameSite=Lax`, `Secure` (HTTPS) |
 | **Refresh Token Cookie** | `reader_refresh_token` | `/api/public/auth` | `7 days` | `HttpOnly`, `SameSite=Strict`, `Secure` (HTTPS) |
 | **Backend Grace Window** | `PreviousRefreshTokenHash` | Database (`dbo.Tbl_Reader`) | `30 seconds` | Prevents multi-tab refresh race conditions |
 
 > **Cookie Isolation on `localhost`**:
-> - `MagizineAdmin.Api`: `admin_access_token` & `admin_refresh_token` (`Path=/api/admin/auth`)
-> - `MagizineAuthor.Api`: `author_access_token` & `author_refresh_token` (`Path=/api/author/auth`)
-> - `MagizinePublic.Api`: `reader_access_token` & `reader_refresh_token` (`Path=/api/public/auth`)
+> - `MagizineAdmin.Api`: `admin_refresh_token` (`Path=/api/admin/auth`)
+> - `MagizineAuthor.Api`: `author_refresh_token` (`Path=/api/author/auth`)
+> - `MagizinePublic.Api`: `reader_refresh_token` (`Path=/api/public/auth`)
 
 ---
 
@@ -36,7 +35,7 @@ This guide covers the end-to-end integration of **Public Reader Authentication (
 ## 3. Endpoint Reference (`/api/public/auth`)
 
 ### 3.1 `POST /api/public/auth/Register` (`[AllowAnonymous]`)
-Registers a new Reader, sets `IsActive = true`, and immediately issues `reader_access_token` and `reader_refresh_token` `HttpOnly` cookies.
+Registers a new Reader, sets `IsActive = true`, and immediately issues the `reader_refresh_token` HttpOnly cookie.
 
 **Request (`application/json`)**:
 ```json
@@ -108,7 +107,7 @@ Updates `FirstName`, `LastName`, `Username`, `Email`, `AvatarUrl`, and `Bio`.
 Verifies `CurrentPassword`, sets `NewPassword`, revokes all active refresh tokens in `dbo.Tbl_Reader`, and clears auth cookies.
 
 ### 3.7 `POST /api/public/auth/Logout` (`[AllowAnonymous]`)
-Clears `RefreshTokenHash` & `PreviousRefreshTokenHash` in `dbo.Tbl_Reader` and deletes `reader_access_token` & `reader_refresh_token` cookies.
+Clears `RefreshTokenHash` & `PreviousRefreshTokenHash` in `dbo.Tbl_Reader` and deletes the `reader_refresh_token` cookie.
 
 ---
 
@@ -119,7 +118,7 @@ import axios, { AxiosError, InternalAxiosRequestConfig } from 'axios';
 
 export const publicApi = axios.create({
   baseURL: import.meta.env.VITE_PUBLIC_API_URL ?? 'http://localhost:5080',
-  withCredentials: true, // Sends reader_access_token & reader_refresh_token HttpOnly cookies
+  withCredentials: true, // Sends the reader_refresh_token cookie on auth routes
   headers: {
     'Content-Type': 'application/json',
   },

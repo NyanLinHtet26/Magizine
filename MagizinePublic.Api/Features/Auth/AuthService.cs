@@ -226,7 +226,10 @@ public sealed class AuthService
         }
     }
 
-    public async Task<Result<ReaderAuthTokenBundle>> RefreshTokenAsync(string? rawRefreshToken, CancellationToken ct = default)
+    public Task<Result<ReaderAuthTokenBundle>> RefreshTokenAsync(string? rawRefreshToken, CancellationToken ct = default) =>
+        RefreshTokenAsync(rawRefreshToken, ct, retriesLeft: 2);
+
+    private async Task<Result<ReaderAuthTokenBundle>> RefreshTokenAsync(string? rawRefreshToken, CancellationToken ct, int retriesLeft)
     {
         try
         {
@@ -353,6 +356,12 @@ public sealed class AuthService
                 JsonResource.Unauthorized,
                 "Invalid or expired refresh token. Please sign in again.");
         }
+        catch (DbUpdateConcurrencyException) when (retriesLeft > 0 && !ct.IsCancellationRequested)
+        {
+            // Another request changed the session; re-read it before deciding what to do.
+            _db.ChangeTracker.Clear();
+            return await RefreshTokenAsync(rawRefreshToken, ct, retriesLeft - 1);
+        }
         catch (Exception ex)
         {
             return Result<ReaderAuthTokenBundle>.Error(
@@ -362,7 +371,10 @@ public sealed class AuthService
         }
     }
 
-    public async Task<Result<bool>> LogoutAsync(string? rawRefreshToken, CancellationToken ct = default)
+    public Task<Result<bool>> LogoutAsync(string? rawRefreshToken, CancellationToken ct = default) =>
+        LogoutAsync(rawRefreshToken, ct, retriesLeft: 2);
+
+    private async Task<Result<bool>> LogoutAsync(string? rawRefreshToken, CancellationToken ct, int retriesLeft)
     {
         try
         {
@@ -394,6 +406,12 @@ public sealed class AuthService
             }
 
             return CreateSuccess(true, "Logged out successfully.");
+        }
+        catch (DbUpdateConcurrencyException) when (retriesLeft > 0 && !ct.IsCancellationRequested)
+        {
+            // Another request changed the session; re-read it before deciding what to do.
+            _db.ChangeTracker.Clear();
+            return await LogoutAsync(rawRefreshToken, ct, retriesLeft - 1);
         }
         catch (Exception ex)
         {
@@ -511,7 +529,10 @@ public sealed class AuthService
         }
     }
 
-    public async Task<Result<bool>> ChangePasswordAsync(ChangeReaderPasswordReqModel req, CancellationToken ct = default)
+    public Task<Result<bool>> ChangePasswordAsync(ChangeReaderPasswordReqModel req, CancellationToken ct = default) =>
+        ChangePasswordAsync(req, ct, retriesLeft: 2);
+
+    private async Task<Result<bool>> ChangePasswordAsync(ChangeReaderPasswordReqModel req, CancellationToken ct, int retriesLeft)
     {
         try
         {
@@ -551,6 +572,12 @@ public sealed class AuthService
 
             return CreateSuccess(true, "Password changed successfully. Please sign in again.");
         }
+        catch (DbUpdateConcurrencyException) when (retriesLeft > 0 && !ct.IsCancellationRequested)
+        {
+            // Another request changed the session; re-read it before deciding what to do.
+            _db.ChangeTracker.Clear();
+            return await ChangePasswordAsync(req, ct, retriesLeft - 1);
+        }
         catch (Exception ex)
         {
             return Result<bool>.Error(
@@ -565,7 +592,7 @@ public sealed class AuthService
         var deskOpen = await _db.TblAuthors
             .AsNoTracking()
             .AnyAsync(
-                author => author.Email == reader.Email && author.IsApproved && author.IsActive,
+                author => author.ReaderId == reader.ReaderId && author.IsApproved && author.IsActive,
                 ct);
 
         return new ReaderProfileResModel

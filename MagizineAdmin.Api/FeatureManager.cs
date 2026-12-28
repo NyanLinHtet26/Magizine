@@ -10,6 +10,7 @@ using MagizineAdmin.Api.Features.Author;
 using MagizineAdmin.Api.Features.Article;
 using MagizineAdmin.Api.Features.RequestArticle;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using Microsoft.Net.Http.Headers;
 using Microsoft.OpenApi;
@@ -142,29 +143,34 @@ public static class FeatureManager
 
                 options.Events = new JwtBearerEvents
                 {
-                    OnMessageReceived = context =>
-                    {
-                        // Priority 1: Standard Authorization: Bearer <token> header.
-                        // Priority 2: Fallback to the HttpOnly admin_access_token cookie for Browser SPAs.
-                        if (string.IsNullOrEmpty(context.Request.Headers.Authorization) &&
-                            context.Request.Cookies.TryGetValue(MagizineClaims.AdminAccessTokenCookie, out var cookieToken) &&
-                            !string.IsNullOrWhiteSpace(cookieToken))
-                        {
-                            context.Token = cookieToken;
-                        }
-
-                        return Task.CompletedTask;
-                    },
-
-                    OnTokenValidated = context =>
+                    OnTokenValidated = async context =>
                     {
                         var tokenType = context.Principal?.FindFirst(MagizineClaims.TokenType)?.Value;
                         if (!string.Equals(tokenType, MagizineClaims.AccessTokenType, StringComparison.Ordinal))
                         {
                             context.Fail("Invalid token purpose.");
+                            return;
                         }
 
-                        return Task.CompletedTask;
+                        var adminId = context.Principal?.FindFirst(MagizineClaims.Subject)?.Value;
+                        var sessionId = context.Principal?.FindFirst(MagizineClaims.SessionId)?.Value;
+                        var role = context.Principal?.FindFirst(MagizineClaims.Role)?.Value;
+                        if (string.IsNullOrEmpty(adminId) || string.IsNullOrEmpty(sessionId))
+                        {
+                            context.Fail("Missing admin session.");
+                            return;
+                        }
+
+                        var db = context.HttpContext.RequestServices.GetRequiredService<MagizineDbContext>();
+                        var admin = await db.TblAdmins.AsNoTracking()
+                            .Where(item => item.AdminId == adminId && item.IsActive && item.RefreshTokenHash != null)
+                            .Select(item => new { item.ActiveSessionId, item.Role })
+                            .SingleOrDefaultAsync(context.HttpContext.RequestAborted);
+
+                        if (admin is null || admin.ActiveSessionId != sessionId || admin.Role != role)
+                        {
+                            context.Fail("Admin session is no longer valid.");
+                        }
                     },
 
                     // HandleResponse is set on both, so the envelope is always the body. The

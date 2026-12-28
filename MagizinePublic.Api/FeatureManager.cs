@@ -124,20 +124,6 @@ public static class FeatureManager
 
                 options.Events = new JwtBearerEvents
                 {
-                    OnMessageReceived = context =>
-                    {
-                        // Priority 1: Standard Authorization: Bearer <token> header.
-                        // Priority 2: Fallback to the HttpOnly reader_access_token cookie for Browser SPAs.
-                        if (string.IsNullOrEmpty(context.Request.Headers.Authorization) &&
-                            context.Request.Cookies.TryGetValue(MagizineClaims.ReaderAccessTokenCookie, out var cookieToken) &&
-                            !string.IsNullOrWhiteSpace(cookieToken))
-                        {
-                            context.Token = cookieToken;
-                        }
-
-                        return Task.CompletedTask;
-                    },
-
                     OnTokenValidated = context =>
                     {
                         var tokenType = context.Principal?.FindFirst(MagizineClaims.TokenType)?.Value;

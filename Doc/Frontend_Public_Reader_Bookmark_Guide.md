@@ -8,7 +8,7 @@ This guide covers the integration of **Article Bookmarks (`Tbl_ReaderBookmark`)*
 
 - **Seamless Anonymous & Authenticated Experience**:
   - Unauthenticated visitors can freely browse articles (`GET /api/public/article/list`, `GET /api/public/article/{slug}`). In both endpoints, each article returns its total public `BookmarkCount`, while `IsBookmarked` defaults to `false`.
-  - When an authenticated reader views articles (via `reader_access_token` cookie or `Authorization: Bearer <token>`), the backend automatically checks `dbo.Tbl_ReaderBookmark` and populates `IsBookmarked = true` for articles they have saved.
+  - When an authenticated reader views articles (via `Authorization: Bearer <token>`), the backend automatically checks `dbo.Tbl_ReaderBookmark` and populates `IsBookmarked = true` for articles they have saved.
 - **Idempotent Write Operations**:
   - **`POST /api/public/bookmark/toggle`**: Atomically adds or removes the bookmark, returning the updated `IsBookmarked` boolean and fresh `BookmarkCount`.
   - **`POST /api/public/bookmark/add`**: Idempotently creates the bookmark (no error if already bookmarked).
@@ -317,7 +317,7 @@ export const BookmarkButton: React.FC<BookmarkButtonProps> = ({
       const response = await axios.post(
         'http://localhost:5080/api/public/bookmark/toggle',
         { ArticleId: articleId },
-        { withCredentials: true } // Passes reader_access_token cookie automatically
+        { headers: { Authorization: `Bearer ${accessToken}` }, withCredentials: true }
       );
 
       if (response.data.IsSuccess) {

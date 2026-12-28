@@ -1,0 +1,9 @@
+# Bearer-only auth rollout
+
+1. Apply `Database_Scripts/10_Migration_Auth_Identity_SqlServer.sql` before deploying the updated APIs. New databases already get these columns and constraints from `Full_Database_Script_SqlServer.sql`.
+2. Verify each existing reader/author pair independently of the email stored on either record. Set `Tbl_Author.ReaderId` to the verified account's ID for that `AuthorId`. Do not bulk-link by email or infer ownership from older pitches. Unlinked profiles stay published, but do not grant any reader access to the author desk. Staff approval of a new writer links the selected reader ID; an email collision never attaches an existing author profile.
+3. Deploy the cooperating frontend and API versions. Staff sessions issued before the migration must sign in again. Already-issued reader and standalone author tokens retain their original expiry; new tokens expire in 30 minutes. Keep API clocks synchronized.
+4. Configure same-site HTTPS frontend and API origins, and list the exact frontend origin in each API's `Cors:AllowedOrigins`. Check that refresh and logout send the auth-path cookie and that it is `HttpOnly`, `SameSite=Strict`, and `Secure` in production.
+5. In staging, verify a linked writer can reload their desk and that an unlinked reader cannot access it. Verify staff access is rejected after logout, password change, or a current-account role/status change. Exercise simultaneous refreshes across tabs and one refresh racing with logout over SQL Server, then verify the resulting refresh session can or cannot renew as appropriate.
+
+`AdminRefreshConcurrencyTests` runs in memory by default. To run it against SQL Server, set `MAGIZINE_AUTH_TEST_SQLSERVER` to a test server connection string with create/drop database permissions. The tests use uniquely named disposable databases, not the database named in the connection string.

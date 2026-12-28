@@ -56,7 +56,7 @@ public sealed class JwtOptions
 
     /// <summary>Access-token lifetime in minutes.</summary>
     [Range(MinExpiryMinutes, MaxExpiryMinutes)]
-    public int AccessTokenExpiryMinutes { get; set; } = 60;
+    public int AccessTokenExpiryMinutes { get; set; } = 30;
 
     /// <summary>Refresh-token lifetime in days.</summary>
     [Range(MinRefreshExpiryDays, MaxRefreshExpiryDays)]
@@ -92,9 +92,8 @@ public sealed class JwtOptions
     /// algorithm using the HMAC secret as a public key - and pass signature validation.
     /// </para>
     /// <para>
-    /// <see cref="TokenValidationParameters.ClockSkew"/> is reduced from the default 5 minutes to
-    /// 30 seconds: the default is generous enough to be a meaningful window on a short-lived
-    /// token, while 30 seconds only absorbs genuine clock drift between hosts.
+    /// There is no clock-skew allowance after access-token expiration. API hosts must keep
+    /// their clocks synchronized. Refresh rotation has a separate grace window.
     /// </para>
     /// </remarks>
     public TokenValidationParameters ToValidationParameters()
@@ -108,7 +107,7 @@ public sealed class JwtOptions
             ValidateIssuerSigningKey = true,
             IssuerSigningKey = ToSigningKey(),
             ValidateLifetime = true,
-            ClockSkew = TimeSpan.FromSeconds(30),
+            ClockSkew = TimeSpan.Zero,
             RequireExpirationTime = true,
             RequireSignedTokens = true,
             ValidAlgorithms = [SecurityAlgorithms.HmacSha256],

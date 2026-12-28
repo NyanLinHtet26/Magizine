@@ -33,6 +33,13 @@ public sealed class EnumsTests
     }
 
     [Fact]
+    public void EnumPublicRole_HasExpectedMembers()
+    {
+        Enum.GetNames<EnumPublicRole>().Should().BeEquivalentTo("Reader", "Author");
+        Enum.GetValues<EnumPublicRole>().Should().HaveCount(2);
+    }
+
+    [Fact]
     public void EnumNotificationType_HasExpectedMembers()
     {
         Enum.GetNames<EnumNotificationType>().Should().BeEquivalentTo("Article", "RequestArticle", "ContactMessage", "NewsletterSubscription", "Author", "System");
@@ -54,16 +61,17 @@ public sealed class EnumsTests
     }
 
     [Fact]
-    public void TotalEnumMemberCount_Is34()
+    public void TotalEnumMemberCount_Is36()
     {
         var total = Enum.GetNames<EnumArticleStatus>().Length
             + Enum.GetNames<EnumRequestArticleStatus>().Length
             + Enum.GetNames<EnumAdminRole>().Length
+            + Enum.GetNames<EnumPublicRole>().Length
             + Enum.GetNames<EnumNotificationType>().Length
             + Enum.GetNames<EnumAdPlacement>().Length
             + Enum.GetNames<EnumRelatedEntityType>().Length;
 
-        total.Should().Be(34);
+        total.Should().Be(36);
     }
 
     [Fact]
@@ -72,6 +80,7 @@ public sealed class EnumsTests
         var allNames = Enum.GetNames<EnumArticleStatus>()
             .Concat(Enum.GetNames<EnumRequestArticleStatus>())
             .Concat(Enum.GetNames<EnumAdminRole>())
+            .Concat(Enum.GetNames<EnumPublicRole>())
             .Concat(Enum.GetNames<EnumNotificationType>())
             .Concat(Enum.GetNames<EnumAdPlacement>())
             .Concat(Enum.GetNames<EnumRelatedEntityType>());
@@ -141,6 +150,9 @@ public sealed class EnumsTests
         numericInput.TryToEnum(out EnumArticleStatus parsed).Should().BeFalse();
         parsed.Should().Be(default);
 
+        numericInput.TryToEnum(out EnumPublicRole parsedRole).Should().BeFalse();
+        parsedRole.Should().Be(default);
+
         var act = () => numericInput.ToEnum<EnumArticleStatus>();
         act.Should().Throw<FormatException>();
 
@@ -165,6 +177,9 @@ public sealed class EnumsTests
 
         foreach (var name in Enum.GetNames<EnumAdminRole>())
             name.ToEnum<EnumAdminRole>().ToDbString().Should().Be(name);
+
+        foreach (var name in Enum.GetNames<EnumPublicRole>())
+            name.ToEnum<EnumPublicRole>().ToDbString().Should().Be(name);
 
         foreach (var name in Enum.GetNames<EnumNotificationType>())
             name.ToEnum<EnumNotificationType>().ToDbString().Should().Be(name);

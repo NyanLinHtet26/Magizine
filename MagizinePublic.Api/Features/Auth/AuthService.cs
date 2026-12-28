@@ -649,6 +649,7 @@ public sealed class AuthService
             AvatarUrl = reader.AvatarUrl,
             Bio = reader.Bio,
             IsActive = reader.IsActive,
+            Role = deskOpen ? EnumPublicRole.Author : EnumPublicRole.Reader,
             AuthorDeskOpen = deskOpen,
             LastLoginAt = reader.LastLoginAt,
             CreatedAt = reader.CreatedAt,

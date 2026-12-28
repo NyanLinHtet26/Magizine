@@ -1,4 +1,5 @@
 using Magizine.DataBase;
+using Magizine.Shared.Enums;
 using Magizine.Shared.Security;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.EntityFrameworkCore;
@@ -25,7 +26,8 @@ public sealed class AuthorDeskAuthorizationHandler(
         }
 
         var role = context.User.FindFirst(MagizineClaims.Role)?.Value;
-        if (!string.Equals(role, MagizineClaims.ReaderRole, StringComparison.Ordinal))
+        if (!role.TryToEnum(out EnumPublicRole parsedRole)
+            || parsedRole is not (EnumPublicRole.Reader or EnumPublicRole.Author))
         {
             return;
         }

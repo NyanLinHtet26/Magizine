@@ -106,6 +106,11 @@ public sealed class PublicAuthorDeskIntegrationTests : IDisposable
         PropertyNamingPolicy = null
     };
 
+    private const string ReaderOnlyId = "01JREADER00000000000000001";
+    private const string AuthorReaderId = "01JREADER00000000000000002";
+    private const string AuthorAId = "01JAUTHORA0000000000000001";
+    private const string AuthorBId = "01JAUTHORB0000000000000002";
+
     private readonly WebApplicationFactory<PublicProgram> _factory;
     private readonly string _readerOnlyToken;
     private readonly string _authorReaderToken;
@@ -160,20 +165,15 @@ public sealed class PublicAuthorDeskIntegrationTests : IDisposable
         var jwt = scope.ServiceProvider.GetRequiredService<JwtTokenGenerator>();
         var hasher = scope.ServiceProvider.GetRequiredService<PasswordHasher>();
 
-        const string readerOnlyId = "01JREADER00000000000000001";
-        const string authorReaderId = "01JREADER00000000000000002";
-        const string authorAId = "01JAUTHORA0000000000000001";
-        const string authorBId = "01JAUTHORB0000000000000002";
-
-        var readerOnlyIssued = jwt.Generate(readerOnlyId, "reader.only", MagizineClaims.ReaderRole);
-        var authorReaderIssued = jwt.Generate(authorReaderId, "writer.one", MagizineClaims.ReaderRole);
+        var readerOnlyIssued = jwt.Generate(ReaderOnlyId, "reader.only", MagizineClaims.ReaderRole);
+        var authorReaderIssued = jwt.Generate(AuthorReaderId, "writer.one", MagizineClaims.ReaderRole);
         _readerOnlyToken = readerOnlyIssued.Token;
         _authorReaderToken = authorReaderIssued.Token;
 
         db.TblReaders.AddRange(
             new TblReader
             {
-                ReaderId = readerOnlyId,
+                ReaderId = ReaderOnlyId,
                 FirstName = "Reader",
                 LastName = "Only",
                 Username = "reader.only",
@@ -186,7 +186,7 @@ public sealed class PublicAuthorDeskIntegrationTests : IDisposable
             },
             new TblReader
             {
-                ReaderId = authorReaderId,
+                ReaderId = AuthorReaderId,
                 FirstName = "Writer",
                 LastName = "One",
                 Username = "writer.one",
@@ -209,8 +209,8 @@ public sealed class PublicAuthorDeskIntegrationTests : IDisposable
         db.TblAuthors.AddRange(
             new TblAuthor
             {
-                AuthorId = authorAId,
-                ReaderId = authorReaderId,
+                AuthorId = AuthorAId,
+                ReaderId = AuthorReaderId,
                 FirstName = "Writer",
                 LastName = "One",
                 Email = "writer.one@example.test",
@@ -221,7 +221,7 @@ public sealed class PublicAuthorDeskIntegrationTests : IDisposable
             },
             new TblAuthor
             {
-                AuthorId = authorBId,
+                AuthorId = AuthorBId,
                 FirstName = "Other",
                 LastName = "Writer",
                 Email = "other@example.test",
@@ -239,7 +239,7 @@ public sealed class PublicAuthorDeskIntegrationTests : IDisposable
                 Slug = "author-a-draft",
                 Body = "<p>Draft A</p>",
                 ArticleCategoryId = "01JCAT00000000000000000001",
-                AuthorId = authorAId,
+                AuthorId = AuthorAId,
                 Status = EnumRequestArticleStatus.Draft.ToDbString(),
                 CreatedAt = DateTimeOffset.UtcNow
             },
@@ -250,7 +250,7 @@ public sealed class PublicAuthorDeskIntegrationTests : IDisposable
                 Slug = "author-b-private-draft",
                 Body = "<p>Secret B</p>",
                 ArticleCategoryId = "01JCAT00000000000000000001",
-                AuthorId = authorBId,
+                AuthorId = AuthorBId,
                 Status = EnumRequestArticleStatus.Draft.ToDbString(),
                 CreatedAt = DateTimeOffset.UtcNow
             });
@@ -344,6 +344,97 @@ public sealed class PublicAuthorDeskIntegrationTests : IDisposable
         envelope.Should().NotBeNull();
         envelope!.RespCode.Should().Be(JsonResource.TooManyRequests);
         envelope.RespType.Should().Be(EnumRespType.Error);
+    }
+
+    [Fact]
+    public async Task GetMe_ReturnsDerivedPublicRoleAsStringEnum_ForReaderAndAuthor()
+    {
+        using var readerClient = CreateClientWithToken(_readerOnlyToken);
+        var readerResponse = await readerClient.GetAsync("/api/public/auth/Me");
+        readerResponse.StatusCode.Should().Be(HttpStatusCode.OK);
+        var readerRaw = await readerResponse.Content.ReadAsStringAsync();
+        using (var doc = JsonDocument.Parse(readerRaw))
+        {
+            var data = doc.RootElement.GetProperty("Data");
+            data.GetProperty("Role").GetString().Should().Be("Reader");
+            data.GetProperty("AuthorDeskOpen").GetBoolean().Should().BeFalse();
+        }
+        var readerProfile = JsonSerializer.Deserialize<Result<ReaderProfileResModel>>(readerRaw, JsonOptions);
+        readerProfile!.Data!.Role.Should().Be(EnumPublicRole.Reader);
+
+        using var authorClient = CreateClientWithToken(_authorReaderToken);
+        var authorResponse = await authorClient.GetAsync("/api/public/auth/Me");
+        authorResponse.StatusCode.Should().Be(HttpStatusCode.OK);
+        var authorRaw = await authorResponse.Content.ReadAsStringAsync();
+        using (var doc = JsonDocument.Parse(authorRaw))
+        {
+            var data = doc.RootElement.GetProperty("Data");
+            data.GetProperty("Role").GetString().Should().Be("Author");
+            data.GetProperty("AuthorDeskOpen").GetBoolean().Should().BeTrue();
+        }
+        var authorProfile = JsonSerializer.Deserialize<Result<ReaderProfileResModel>>(authorRaw, JsonOptions);
+        authorProfile!.Data!.Role.Should().Be(EnumPublicRole.Author);
+    }
+
+    [Fact]
+    public async Task AuthorDeskStatusChange_ImmediatelyUpdatesRoleAndEnforces403WithoutRelogin()
+    {
+        // 1. Instant revocation: pause Author A in DB -> same JWT immediately loses Author role & gets 403 ME#403,
+        //    while retaining Reader bookmark access.
+        using (var scope = _factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<MagizineDbContext>();
+            var authorA = await db.TblAuthors.SingleAsync(a => a.AuthorId == AuthorAId);
+            authorA.IsActive = false;
+            await db.SaveChangesAsync();
+        }
+
+        using var revokedAuthorClient = CreateClientWithToken(_authorReaderToken);
+        var revokedMe = await revokedAuthorClient.GetFromJsonAsync<Result<ReaderProfileResModel>>("/api/public/auth/Me", JsonOptions);
+        revokedMe!.IsSuccess.Should().BeTrue();
+        revokedMe.Data!.Role.Should().Be(EnumPublicRole.Reader);
+        revokedMe.Data.AuthorDeskOpen.Should().BeFalse();
+
+        var revokedDesk = await revokedAuthorClient.PostAsJsonAsync(
+            "/api/public/author/article/List",
+            new RequestArticleListReqModel { Page = 1, PageSize = 10 });
+        revokedDesk.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        var forbiddenEnvelope = await revokedDesk.Content.ReadFromJsonAsync<ErrorEnvelope>(JsonOptions);
+        forbiddenEnvelope!.RespCode.Should().Be(JsonResource.Forbidden);
+
+        var stillReaderBookmarks = await revokedAuthorClient.GetAsync("/api/public/bookmark/list");
+        stillReaderBookmarks.StatusCode.Should().Be(HttpStatusCode.OK);
+
+        // 2. Instant grant: link an approved, active Author profile to ReaderOnly -> same JWT immediately gains
+        //    Role == Author and AuthorDesk access without re-login.
+        using (var scope = _factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<MagizineDbContext>();
+            db.TblAuthors.Add(new TblAuthor
+            {
+                AuthorId = "01JAUTHORC0000000000000003",
+                ReaderId = ReaderOnlyId,
+                FirstName = "Reader",
+                LastName = "Only",
+                Email = "reader.only@example.test",
+                PasswordHash = "unused",
+                Slug = "reader-only-granted",
+                IsApproved = true,
+                IsActive = true
+            });
+            await db.SaveChangesAsync();
+        }
+
+        using var grantedReaderClient = CreateClientWithToken(_readerOnlyToken);
+        var grantedMe = await grantedReaderClient.GetFromJsonAsync<Result<ReaderProfileResModel>>("/api/public/auth/Me", JsonOptions);
+        grantedMe!.IsSuccess.Should().BeTrue();
+        grantedMe.Data!.Role.Should().Be(EnumPublicRole.Author);
+        grantedMe.Data.AuthorDeskOpen.Should().BeTrue();
+
+        var grantedDesk = await grantedReaderClient.PostAsJsonAsync(
+            "/api/public/author/article/List",
+            new RequestArticleListReqModel { Page = 1, PageSize = 10 });
+        grantedDesk.StatusCode.Should().Be(HttpStatusCode.OK);
     }
 
     private HttpClient CreateClientWithToken(string token)

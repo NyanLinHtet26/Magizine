@@ -1,4 +1,5 @@
 using System.ComponentModel.DataAnnotations;
+using Magizine.Shared.Enums;
 
 namespace Magizine.Shared.Models.Reader;
 
@@ -68,6 +69,12 @@ public sealed class ReaderProfileResModel
     public string? AvatarUrl { get; set; }
     public string? Bio { get; set; }
     public bool IsActive { get; set; }
+
+    /// <summary>
+    /// Derived public role: <see cref="EnumPublicRole.Author"/> when this account has an approved,
+    /// active writing profile linked via <c>Tbl_Author.ReaderId</c>; otherwise <see cref="EnumPublicRole.Reader"/>.
+    /// </summary>
+    public EnumPublicRole Role { get; set; } = EnumPublicRole.Reader;
 
     /// <summary>
     /// True when this magazine account has an approved, active writing profile.

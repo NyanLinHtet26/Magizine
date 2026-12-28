@@ -140,7 +140,8 @@ public static class FeatureManager
                         var role = context.Principal?.FindFirst(MagizineClaims.Role)?.Value;
                         if (string.IsNullOrEmpty(readerId)
                             || string.IsNullOrEmpty(sessionId)
-                            || !string.Equals(role, MagizineClaims.ReaderRole, StringComparison.Ordinal))
+                            || !role.TryToEnum(out EnumPublicRole parsedRole)
+                            || parsedRole != EnumPublicRole.Reader)
                         {
                             context.Fail("Missing reader session.");
                             return;
@@ -198,11 +199,11 @@ public static class FeatureManager
         {
             options.AddPolicy(
                 MagizineClaims.ReaderPolicy,
-                policy => policy.RequireRole(MagizineClaims.ReaderRole));
+                policy => policy.RequireRole(MagizineClaims.ReaderRole, MagizineClaims.AuthorRole));
             options.AddPolicy(
                 MagizineClaims.AuthorDeskPolicy,
                 policy => policy
-                    .RequireRole(MagizineClaims.ReaderRole)
+                    .RequireRole(MagizineClaims.ReaderRole, MagizineClaims.AuthorRole)
                     .AddRequirements(new AuthorDeskRequirement()));
         });
 

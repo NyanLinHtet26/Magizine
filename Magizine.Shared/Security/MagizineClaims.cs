@@ -1,3 +1,5 @@
+using Magizine.Shared.Enums;
+
 namespace Magizine.Shared.Security;
 
 /// <summary>
@@ -19,7 +21,7 @@ public static class MagizineClaims
     /// <summary>JWT id - a per-login identifier, so a specific session can be traced or revoked.</summary>
     public const string SessionId = "jti";
 
-    /// <summary>Role name, matching an <c>EnumAdminRole</c> or portal role. Drives role-based authorization.</summary>
+    /// <summary>Role name, matching an <see cref="EnumAdminRole"/> or <see cref="EnumPublicRole"/>. Drives role-based authorization.</summary>
     public const string Role = "role";
 
     /// <summary>Display username. Never used for authorization - only for display and logging.</summary>
@@ -35,10 +37,10 @@ public static class MagizineClaims
     public const string AccessTokenType = "access";
 
     /// <summary>Staff role for full editorial and administrative control.</summary>
-    public const string AdminRole = "Admin";
+    public const string AdminRole = nameof(EnumAdminRole.Admin);
 
     /// <summary>Staff role for manuscript review, pitches, and read-only published/category access.</summary>
-    public const string EditorRole = "Editor";
+    public const string EditorRole = nameof(EnumAdminRole.Editor);
 
     /// <summary>Authorization policy permitting both <see cref="AdminRole"/> and <see cref="EditorRole"/>.</summary>
     public const string StaffPolicy = "Staff";
@@ -58,8 +60,8 @@ public static class MagizineClaims
     /// <summary>HttpOnly cookie carrying the long-lived opaque refresh token, scoped to /api/admin/auth.</summary>
     public const string AdminRefreshTokenCookie = "admin_refresh_token";
 
-    /// <summary>Role claim value for Author identity.</summary>
-    public const string AuthorRole = "Author";
+    /// <summary>Public role value for Readers whose linked Author writing desk is approved and active.</summary>
+    public const string AuthorRole = nameof(EnumPublicRole.Author);
 
     /// <summary>Legacy HttpOnly cookie name cleared on Author logout/password change.</summary>
     public const string AuthorAccessTokenCookie = "author_access_token";
@@ -67,8 +69,8 @@ public static class MagizineClaims
     /// <summary>Legacy HttpOnly cookie name cleared on Author logout/password change.</summary>
     public const string AuthorRefreshTokenCookie = "author_refresh_token";
 
-    /// <summary>Role claim value embedded in Public Reader JWTs (unified User + Author account).</summary>
-    public const string ReaderRole = "Reader";
+    /// <summary>Role claim value embedded in Public Reader JWTs (unified Reader + Author account).</summary>
+    public const string ReaderRole = nameof(EnumPublicRole.Reader);
 
     /// <summary>Legacy HttpOnly cookie name cleared on Reader logout/password change.</summary>
     public const string ReaderAccessTokenCookie = "reader_access_token";

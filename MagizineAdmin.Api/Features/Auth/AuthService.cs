@@ -1,10 +1,13 @@
 using Magizine.DataBase;
 using Magizine.DataBase.Models;
+using Magizine.DataBase.Tokens;
 using Magizine.Shared.Enums;
 using Magizine.Shared.JsonResources;
 using Magizine.Shared.Models;
 using Magizine.Shared.Models.Admin;
+using Magizine.Shared.Models.Auth;
 using Magizine.Shared.Security;
+using Magizine.Shared.Services;
 using MagizineAdmin.Api.Features.Activity;
 using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
@@ -26,6 +29,8 @@ public sealed record AuthTokenBundle(AdminLoginResModel Response, string? RawRef
 
 public sealed class AuthService
 {
+    private const string ForgotPasswordGenericMessage = "If that address has an account, we sent a link.";
+
     private readonly MagizineDbContext _db;
     private readonly PasswordHasher _passwordHasher;
     private readonly JwtTokenGenerator _jwtTokenGenerator;
@@ -34,6 +39,8 @@ public sealed class AuthService
     private readonly IHttpContextAccessor _httpContextAccessor;
     private readonly ILogger<AuthService> _logger;
     private readonly StaffActivityLogger? _activityLogger;
+    private readonly IEmailSender? _emailSender;
+    private readonly AppUrlOptions _appUrls;
 
     public AuthService(
         MagizineDbContext db,
@@ -43,7 +50,9 @@ public sealed class AuthService
         TimeProvider timeProvider,
         IHttpContextAccessor httpContextAccessor,
         ILogger<AuthService> logger,
-        StaffActivityLogger? activityLogger = null)
+        StaffActivityLogger? activityLogger = null,
+        IEmailSender? emailSender = null,
+        IOptions<AppUrlOptions>? appUrlOptions = null)
     {
         _db = db;
         _passwordHasher = passwordHasher;
@@ -53,6 +62,8 @@ public sealed class AuthService
         _httpContextAccessor = httpContextAccessor;
         _logger = logger;
         _activityLogger = activityLogger;
+        _emailSender = emailSender;
+        _appUrls = appUrlOptions?.Value ?? new AppUrlOptions();
     }
 
     private string? AuthorizedAdminId =>
@@ -517,6 +528,119 @@ public sealed class AuthService
                 ex,
                 JsonResource.Fail,
                 e => _logger.LogError(e, "Error changing admin password"));
+        }
+    }
+
+    public async Task<Result<string>> ForgotPasswordAsync(ForgotPasswordReqModel req, CancellationToken ct = default)
+    {
+        try
+        {
+            var email = req.Email.Trim().ToLowerInvariant();
+            var admin = await _db.TblAdmins
+                .AsNoTracking()
+                .Where(a => a.Email.ToLower() == email && a.IsActive)
+                .Select(a => new { a.AdminId, a.Email })
+                .FirstOrDefaultAsync(ct);
+
+            if (admin is not null)
+            {
+                var rawToken = await AccountTokenService.StageNewTokenAsync(
+                    _db,
+                    _timeProvider,
+                    AccountTokenService.AccountTypeAdmin,
+                    admin.AdminId,
+                    AccountTokenService.PurposeResetPassword,
+                    AccountTokenService.ResetPasswordLifetime,
+                    ct);
+
+                await _db.SaveChangesAsync(ct);
+
+                if (_emailSender is not null)
+                {
+                    try
+                    {
+                        var link = _appUrls.BuildAdminUrl($"/admin/reset-password?token={Uri.EscapeDataString(rawToken)}");
+                        await _emailSender.SendAsync(
+                            new EmailMessage(
+                                admin.Email,
+                                "Reset your room252 staff desk password",
+                                $"Reset your staff desk password by visiting:\n{link}\n\nThis link expires in 30 minutes and can be used once."),
+                            ct);
+                    }
+                    catch (Exception emailEx)
+                    {
+                        _logger.LogWarning(emailEx, "Failed to send staff password reset email to '{Email}'", admin.Email);
+                    }
+                }
+            }
+
+            return CreateSuccess(ForgotPasswordGenericMessage, ForgotPasswordGenericMessage);
+        }
+        catch (Exception ex)
+        {
+            return Result<string>.Error(
+                ex,
+                JsonResource.Fail,
+                e => _logger.LogError(e, "Error handling admin forgot-password request"));
+        }
+    }
+
+    public async Task<Result<bool>> ResetPasswordAsync(ResetPasswordReqModel req, CancellationToken ct = default)
+    {
+        try
+        {
+            if (System.Text.Encoding.UTF8.GetByteCount(req.NewPassword) > PasswordHasher.MaxPasswordBytes)
+            {
+                return Result<bool>.Error(
+                    JsonResource.Validation,
+                    $"Password may not exceed {PasswordHasher.MaxPasswordBytes} bytes.");
+            }
+
+            var tokenRow = await AccountTokenService.FindValidAsync(
+                _db,
+                _timeProvider,
+                req.Token,
+                AccountTokenService.AccountTypeAdmin,
+                AccountTokenService.PurposeResetPassword,
+                ct);
+
+            if (tokenRow is null)
+            {
+                return Result<bool>.Error(
+                    JsonResource.Validation,
+                    "This password reset link is invalid or has expired.");
+            }
+
+            var admin = await _db.TblAdmins
+                .FirstOrDefaultAsync(a => a.AdminId == tokenRow.AccountId && a.IsActive, ct);
+
+            if (admin is null)
+            {
+                return Result<bool>.Error(
+                    JsonResource.Validation,
+                    "This password reset link is invalid or has expired.");
+            }
+
+            var now = _timeProvider.GetUtcNow();
+            tokenRow.UsedAt = now;
+
+            admin.PasswordHash = _passwordHasher.Hash(req.NewPassword);
+            admin.ActiveSessionId = null;
+            admin.RefreshTokenHash = null;
+            admin.RefreshTokenExpiresAt = null;
+            admin.PreviousRefreshTokenHash = null;
+            admin.PreviousRefreshTokenExpiresAt = null;
+            admin.UpdatedAt = now;
+
+            await _db.SaveChangesAsync(ct);
+            return CreateSuccess(true, "Password has been reset. Please sign in with your new password.");
+        }
+        catch (Exception ex)
+        {
+            return Result<bool>.Error(
+                ex,
+                JsonResource.Fail,
+                e => _logger.LogError(e, "Error resetting admin password"));
         }
     }
 

@@ -53,6 +53,7 @@ public sealed class NewsletterService
                     Email = n.Email,
                     FullName = n.FullName,
                     SubscribedAt = n.SubscribedAt,
+                    ConfirmedAt = n.ConfirmedAt,
                     IsActive = n.IsActive
                 },
                 pageReq,

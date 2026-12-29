@@ -27,5 +27,11 @@ public partial class TblNewsletter
 
     public string? DeletedByAdminId { get; set; }
 
+    public DateTimeOffset? ConfirmedAt { get; set; }
+
+    public string? ConfirmTokenHash { get; set; }
+
+    public string? UnsubscribeTokenHash { get; set; }
+
     public virtual TblAdmin? DeletedByAdmin { get; set; }
 }

@@ -25,6 +25,7 @@ SET QUOTED_IDENTIFIER ON;
 SET ANSI_NULLS ON;
 GO
 
+IF OBJECT_ID('dbo.Tbl_AccountToken', 'U') IS NOT NULL DROP TABLE dbo.Tbl_AccountToken;
 IF OBJECT_ID('dbo.Tbl_TrendingOverride', 'U') IS NOT NULL DROP TABLE dbo.Tbl_TrendingOverride;
 IF OBJECT_ID('dbo.Tbl_ArticleViewDaily', 'U') IS NOT NULL DROP TABLE dbo.Tbl_ArticleViewDaily;
 IF OBJECT_ID('dbo.Tbl_StaffActivity', 'U') IS NOT NULL DROP TABLE dbo.Tbl_StaffActivity;
@@ -261,18 +262,23 @@ CREATE TABLE dbo.Tbl_Newsletter (
     NewsletterId      VARCHAR(26) NOT NULL PRIMARY KEY,
     Email             NVARCHAR(100) NOT NULL,
     FullName          NVARCHAR(100) NULL,
-    SubscribedAt      DATETIMEOFFSET NOT NULL CONSTRAINT DF_Newsletter_SubscribedAt DEFAULT SYSDATETIMEOFFSET(),
-    IsActive          BIT NOT NULL CONSTRAINT DF_Newsletter_IsActive DEFAULT 1,
-    UnsubscribedAt    DATETIMEOFFSET NULL,
-    CreatedAt         DATETIMEOFFSET NOT NULL CONSTRAINT DF_Newsletter_CreatedAt DEFAULT SYSDATETIMEOFFSET(),
-    UpdatedAt         DATETIMEOFFSET NULL,
-    IsDeleted         BIT NOT NULL CONSTRAINT DF_Newsletter_IsDeleted DEFAULT 0,
-    DeletedAt         DATETIMEOFFSET NULL,
-    DeletedByAdminId  VARCHAR(26) NULL CONSTRAINT FK_Newsletter_DeletedByAdmin REFERENCES dbo.Tbl_Admin(AdminId)
+    SubscribedAt         DATETIMEOFFSET NOT NULL CONSTRAINT DF_Newsletter_SubscribedAt DEFAULT SYSDATETIMEOFFSET(),
+    IsActive             BIT NOT NULL CONSTRAINT DF_Newsletter_IsActive DEFAULT 1,
+    ConfirmedAt          DATETIMEOFFSET NULL,
+    ConfirmTokenHash     NVARCHAR(128) NULL,
+    UnsubscribeTokenHash NVARCHAR(128) NULL,
+    UnsubscribedAt       DATETIMEOFFSET NULL,
+    CreatedAt            DATETIMEOFFSET NOT NULL CONSTRAINT DF_Newsletter_CreatedAt DEFAULT SYSDATETIMEOFFSET(),
+    UpdatedAt            DATETIMEOFFSET NULL,
+    IsDeleted            BIT NOT NULL CONSTRAINT DF_Newsletter_IsDeleted DEFAULT 0,
+    DeletedAt            DATETIMEOFFSET NULL,
+    DeletedByAdminId     VARCHAR(26) NULL CONSTRAINT FK_Newsletter_DeletedByAdmin REFERENCES dbo.Tbl_Admin(AdminId)
 );
 GO
 
-CREATE UNIQUE NONCLUSTERED INDEX UX_Tbl_Newsletter_Email_NotDeleted ON dbo.Tbl_Newsletter(Email) WHERE IsDeleted = 0;
+CREATE UNIQUE NONCLUSTERED INDEX UX_Tbl_Newsletter_Email_NotDeleted       ON dbo.Tbl_Newsletter(Email)                WHERE IsDeleted = 0;
+CREATE UNIQUE NONCLUSTERED INDEX UX_Tbl_Newsletter_ConfirmTokenHash       ON dbo.Tbl_Newsletter(ConfirmTokenHash)     WHERE ConfirmTokenHash IS NOT NULL AND IsDeleted = 0;
+CREATE UNIQUE NONCLUSTERED INDEX UX_Tbl_Newsletter_UnsubscribeTokenHash   ON dbo.Tbl_Newsletter(UnsubscribeTokenHash) WHERE UnsubscribeTokenHash IS NOT NULL AND IsDeleted = 0;
 GO
 
 -- ----------------------------------------------------------------------------
@@ -360,6 +366,7 @@ CREATE TABLE dbo.Tbl_Reader (
     PreviousRefreshTokenHash      NVARCHAR(128)     NULL,
     PreviousRefreshTokenExpiresAt DATETIMEOFFSET    NULL,
     LastLoginAt                   DATETIMEOFFSET    NULL,
+    EmailVerifiedAt               DATETIMEOFFSET    NULL,
     IsActive                      BIT               NOT NULL CONSTRAINT DF_Reader_IsActive DEFAULT 1,
     CreatedAt                     DATETIMEOFFSET    NOT NULL CONSTRAINT DF_Reader_CreatedAt DEFAULT SYSDATETIMEOFFSET(),
     UpdatedAt                     DATETIMEOFFSET    NULL,
@@ -469,6 +476,25 @@ GO
 CREATE NONCLUSTERED INDEX IX_Tbl_TrendingOverride_Active
     ON dbo.Tbl_TrendingOverride (CreatedAt DESC)
     WHERE RemovedAt IS NULL;
+GO
+
+-- ----------------------------------------------------------------------------
+-- 17. Tbl_AccountToken (VerifyEmail & ResetPassword One-Time Tokens)
+-- ----------------------------------------------------------------------------
+CREATE TABLE dbo.Tbl_AccountToken (
+    AccountTokenId VARCHAR(26)    NOT NULL PRIMARY KEY,
+    AccountType    NVARCHAR(10)   NOT NULL,
+    AccountId      VARCHAR(26)    NOT NULL,
+    Purpose        NVARCHAR(20)   NOT NULL,
+    TokenHash      NVARCHAR(128)  NOT NULL,
+    ExpiresAt      DATETIMEOFFSET NOT NULL,
+    UsedAt         DATETIMEOFFSET NULL,
+    CreatedAt      DATETIMEOFFSET NOT NULL CONSTRAINT DF_AccountToken_CreatedAt DEFAULT SYSDATETIMEOFFSET()
+);
+GO
+
+CREATE UNIQUE NONCLUSTERED INDEX UX_Tbl_AccountToken_TokenHash       ON dbo.Tbl_AccountToken (TokenHash);
+CREATE NONCLUSTERED INDEX        IX_Tbl_AccountToken_Account_Purpose ON dbo.Tbl_AccountToken (AccountType, AccountId, Purpose, CreatedAt DESC);
 GO
 
 

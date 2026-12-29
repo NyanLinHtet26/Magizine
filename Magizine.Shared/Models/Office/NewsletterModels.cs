@@ -19,6 +19,7 @@ public sealed class NewsletterSubscriberResModel
     public string Email { get; set; } = null!;
     public string? FullName { get; set; }
     public DateTimeOffset SubscribedAt { get; set; }
+    public DateTimeOffset? ConfirmedAt { get; set; }
     public bool IsActive { get; set; }
 }
 
@@ -31,4 +32,11 @@ public sealed class PublicNewsletterSubscribeReqModel
 
     [StringLength(100)]
     public string? FullName { get; set; }
+}
+
+public sealed class NewsletterTokenReqModel
+{
+    [Required(ErrorMessage = "Token is required.")]
+    [StringLength(256)]
+    public string Token { get; set; } = null!;
 }

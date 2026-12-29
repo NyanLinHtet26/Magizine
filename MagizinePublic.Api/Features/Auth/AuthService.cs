@@ -1,11 +1,14 @@
 using System.Text.RegularExpressions;
 using Magizine.DataBase;
 using Magizine.DataBase.Models;
+using Magizine.DataBase.Tokens;
 using Magizine.Shared.Enums;
 using Magizine.Shared.JsonResources;
 using Magizine.Shared.Models;
+using Magizine.Shared.Models.Auth;
 using Magizine.Shared.Models.Reader;
 using Magizine.Shared.Security;
+using Magizine.Shared.Services;
 using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
@@ -26,6 +29,8 @@ public sealed record ReaderAuthTokenBundle(ReaderLoginResModel Response, string?
 
 public sealed class AuthService
 {
+    private const string ForgotPasswordGenericMessage = "If that address has an account, we sent a link.";
+
     private readonly MagizineDbContext _db;
     private readonly PasswordHasher _passwordHasher;
     private readonly JwtTokenGenerator _jwtTokenGenerator;
@@ -33,6 +38,8 @@ public sealed class AuthService
     private readonly TimeProvider _timeProvider;
     private readonly IHttpContextAccessor _httpContextAccessor;
     private readonly ILogger<AuthService> _logger;
+    private readonly IEmailSender? _emailSender;
+    private readonly AppUrlOptions _appUrls;
 
     public AuthService(
         MagizineDbContext db,
@@ -41,7 +48,9 @@ public sealed class AuthService
         IOptions<JwtOptions> jwtOptions,
         TimeProvider timeProvider,
         IHttpContextAccessor httpContextAccessor,
-        ILogger<AuthService> logger)
+        ILogger<AuthService> logger,
+        IEmailSender? emailSender = null,
+        IOptions<AppUrlOptions>? appUrlOptions = null)
     {
         _db = db;
         _passwordHasher = passwordHasher;
@@ -50,6 +59,8 @@ public sealed class AuthService
         _timeProvider = timeProvider;
         _httpContextAccessor = httpContextAccessor;
         _logger = logger;
+        _emailSender = emailSender;
+        _appUrls = appUrlOptions?.Value ?? new AppUrlOptions();
     }
 
     private string? AuthorizedReaderId =>
@@ -137,7 +148,17 @@ public sealed class AuthService
             };
 
             _db.TblReaders.Add(reader);
+            var verifyToken = await AccountTokenService.StageNewTokenAsync(
+                _db,
+                _timeProvider,
+                AccountTokenService.AccountTypeReader,
+                readerId,
+                AccountTokenService.PurposeVerifyEmail,
+                AccountTokenService.VerifyEmailLifetime,
+                ct);
             await _db.SaveChangesAsync(ct);
+
+            await TrySendVerificationEmailAsync(reader.Email, verifyToken, ct);
 
             var response = new ReaderLoginResModel
             {
@@ -532,6 +553,8 @@ public sealed class AuthService
                     "Another reader account is already using this email address.");
             }
 
+            var emailChanged = !string.Equals(reader.Email, normalizedEmail, StringComparison.OrdinalIgnoreCase);
+
             reader.FirstName = req.FirstName.Trim();
             reader.LastName = req.LastName.Trim();
             reader.Username = normalizedUsername;
@@ -540,7 +563,26 @@ public sealed class AuthService
             reader.Bio = req.Bio?.Trim();
             reader.UpdatedAt = _timeProvider.GetUtcNow();
 
+            string? verifyToken = null;
+            if (emailChanged)
+            {
+                reader.EmailVerifiedAt = null;
+                verifyToken = await AccountTokenService.StageNewTokenAsync(
+                    _db,
+                    _timeProvider,
+                    AccountTokenService.AccountTypeReader,
+                    reader.ReaderId,
+                    AccountTokenService.PurposeVerifyEmail,
+                    AccountTokenService.VerifyEmailLifetime,
+                    ct);
+            }
+
             await _db.SaveChangesAsync(ct);
+
+            if (!string.IsNullOrWhiteSpace(verifyToken))
+            {
+                await TrySendVerificationEmailAsync(reader.Email, verifyToken, ct);
+            }
 
             return CreateSuccess(await MapProfileAsync(reader, ct), "Reader profile updated successfully.");
         }
@@ -631,6 +673,243 @@ public sealed class AuthService
         }
     }
 
+    public async Task<Result<string>> ForgotPasswordAsync(ForgotPasswordReqModel req, CancellationToken ct = default)
+    {
+        try
+        {
+            var email = req.Email.Trim().ToLowerInvariant();
+            var reader = await _db.TblReaders
+                .AsNoTracking()
+                .Where(r => r.Email == email && r.IsActive)
+                .Select(r => new { r.ReaderId, r.Email })
+                .FirstOrDefaultAsync(ct);
+
+            if (reader is not null)
+            {
+                var rawToken = await AccountTokenService.StageNewTokenAsync(
+                    _db,
+                    _timeProvider,
+                    AccountTokenService.AccountTypeReader,
+                    reader.ReaderId,
+                    AccountTokenService.PurposeResetPassword,
+                    AccountTokenService.ResetPasswordLifetime,
+                    ct);
+
+                await _db.SaveChangesAsync(ct);
+                await TrySendResetPasswordEmailAsync(reader.Email, rawToken, ct);
+            }
+
+            return CreateSuccess(ForgotPasswordGenericMessage, ForgotPasswordGenericMessage);
+        }
+        catch (Exception ex)
+        {
+            return Result<string>.Error(
+                ex,
+                JsonResource.Fail,
+                e => _logger.LogError(e, "Error handling reader forgot-password request"));
+        }
+    }
+
+    public async Task<Result<bool>> ResetPasswordAsync(ResetPasswordReqModel req, CancellationToken ct = default)
+    {
+        try
+        {
+            if (System.Text.Encoding.UTF8.GetByteCount(req.NewPassword) > PasswordHasher.MaxPasswordBytes)
+            {
+                return Result<bool>.Error(
+                    JsonResource.Validation,
+                    $"Password may not exceed {PasswordHasher.MaxPasswordBytes} bytes.");
+            }
+
+            var tokenRow = await AccountTokenService.FindValidAsync(
+                _db,
+                _timeProvider,
+                req.Token,
+                AccountTokenService.AccountTypeReader,
+                AccountTokenService.PurposeResetPassword,
+                ct);
+
+            if (tokenRow is null)
+            {
+                return Result<bool>.Error(
+                    JsonResource.Validation,
+                    "This password reset link is invalid or has expired.");
+            }
+
+            var reader = await _db.TblReaders
+                .FirstOrDefaultAsync(r => r.ReaderId == tokenRow.AccountId && r.IsActive, ct);
+
+            if (reader is null)
+            {
+                return Result<bool>.Error(
+                    JsonResource.Validation,
+                    "This password reset link is invalid or has expired.");
+            }
+
+            var now = _timeProvider.GetUtcNow();
+            tokenRow.UsedAt = now;
+
+            reader.PasswordHash = _passwordHasher.Hash(req.NewPassword);
+            reader.ActiveSessionId = null;
+            reader.RefreshTokenHash = null;
+            reader.RefreshTokenExpiresAt = null;
+            reader.PreviousRefreshTokenHash = null;
+            reader.PreviousRefreshTokenExpiresAt = null;
+            reader.UpdatedAt = now;
+
+            await _db.SaveChangesAsync(ct);
+            return CreateSuccess(true, "Password has been reset. Please sign in with your new password.");
+        }
+        catch (Exception ex)
+        {
+            return Result<bool>.Error(
+                ex,
+                JsonResource.Fail,
+                e => _logger.LogError(e, "Error resetting reader password"));
+        }
+    }
+
+    public async Task<Result<bool>> VerifyEmailAsync(VerifyEmailReqModel req, CancellationToken ct = default)
+    {
+        try
+        {
+            var tokenRow = await AccountTokenService.FindValidAsync(
+                _db,
+                _timeProvider,
+                req.Token,
+                AccountTokenService.AccountTypeReader,
+                AccountTokenService.PurposeVerifyEmail,
+                ct);
+
+            if (tokenRow is null)
+            {
+                return Result<bool>.Error(
+                    JsonResource.Validation,
+                    "This verification link is invalid or has expired.");
+            }
+
+            var reader = await _db.TblReaders
+                .FirstOrDefaultAsync(r => r.ReaderId == tokenRow.AccountId && r.IsActive, ct);
+
+            if (reader is null)
+            {
+                return Result<bool>.Error(
+                    JsonResource.Validation,
+                    "This verification link is invalid or has expired.");
+            }
+
+            var now = _timeProvider.GetUtcNow();
+            tokenRow.UsedAt = now;
+            reader.EmailVerifiedAt = now;
+            reader.UpdatedAt = now;
+
+            await _db.SaveChangesAsync(ct);
+            return CreateSuccess(true, "Your email address has been verified.");
+        }
+        catch (Exception ex)
+        {
+            return Result<bool>.Error(
+                ex,
+                JsonResource.Fail,
+                e => _logger.LogError(e, "Error verifying reader email"));
+        }
+    }
+
+    public async Task<Result<string>> ResendVerificationAsync(CancellationToken ct = default)
+    {
+        try
+        {
+            var readerId = AuthorizedReaderId;
+            if (string.IsNullOrWhiteSpace(readerId))
+            {
+                return Result<string>.Error(JsonResource.Unauthorized, "Authentication is required.");
+            }
+
+            var reader = await _db.TblReaders
+                .AsNoTracking()
+                .Where(r => r.ReaderId == readerId && r.IsActive)
+                .Select(r => new { r.ReaderId, r.Email, r.EmailVerifiedAt })
+                .FirstOrDefaultAsync(ct);
+
+            if (reader is null)
+            {
+                return Result<string>.Error(JsonResource.NotExist, "Reader account not found.");
+            }
+
+            if (reader.EmailVerifiedAt.HasValue)
+            {
+                return CreateSuccess("Your email address is already verified.", "Your email address is already verified.");
+            }
+
+            var rawToken = await AccountTokenService.StageNewTokenAsync(
+                _db,
+                _timeProvider,
+                AccountTokenService.AccountTypeReader,
+                reader.ReaderId,
+                AccountTokenService.PurposeVerifyEmail,
+                AccountTokenService.VerifyEmailLifetime,
+                ct);
+
+            await _db.SaveChangesAsync(ct);
+            await TrySendVerificationEmailAsync(reader.Email, rawToken, ct);
+
+            return CreateSuccess("We sent a fresh verification link to your email address.", "We sent a fresh verification link to your email address.");
+        }
+        catch (Exception ex)
+        {
+            return Result<string>.Error(
+                ex,
+                JsonResource.Fail,
+                e => _logger.LogError(e, "Error resending reader verification email"));
+        }
+    }
+
+    private async Task TrySendVerificationEmailAsync(string toEmail, string rawToken, CancellationToken ct)
+    {
+        if (_emailSender is null)
+        {
+            return;
+        }
+
+        try
+        {
+            var link = _appUrls.BuildPublicUrl($"/reader/verify-email?token={Uri.EscapeDataString(rawToken)}");
+            await _emailSender.SendAsync(
+                new EmailMessage(
+                    toEmail,
+                    "Verify your room252 email address",
+                    $"Confirm your email address by visiting:\n{link}\n\nThis link expires in 24 hours."),
+                ct);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Failed to send verification email to '{Email}'", toEmail);
+        }
+    }
+
+    private async Task TrySendResetPasswordEmailAsync(string toEmail, string rawToken, CancellationToken ct)
+    {
+        if (_emailSender is null)
+        {
+            return;
+        }
+
+        try
+        {
+            var link = _appUrls.BuildPublicUrl($"/reader/reset-password?token={Uri.EscapeDataString(rawToken)}");
+            await _emailSender.SendAsync(
+                new EmailMessage(
+                    toEmail,
+                    "Reset your room252 password",
+                    $"Reset your password by visiting:\n{link}\n\nThis link expires in 30 minutes and can be used once."),
+                ct);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Failed to send password reset email to '{Email}'", toEmail);
+        }
+    }
+
     private async Task<ReaderProfileResModel> MapProfileAsync(TblReader reader, CancellationToken ct)
     {
         var deskOpen = await _db.TblAuthors
@@ -651,6 +930,7 @@ public sealed class AuthService
             IsActive = reader.IsActive,
             Role = deskOpen ? EnumPublicRole.Author : EnumPublicRole.Reader,
             AuthorDeskOpen = deskOpen,
+            EmailVerifiedAt = reader.EmailVerifiedAt,
             LastLoginAt = reader.LastLoginAt,
             CreatedAt = reader.CreatedAt,
             UpdatedAt = reader.UpdatedAt

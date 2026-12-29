@@ -13,6 +13,8 @@ public partial class AppDbContext : DbContext
 
     public virtual DbSet<TblAboutAndAppDatum> TblAboutAndAppData { get; set; }
 
+    public virtual DbSet<TblAccountToken> TblAccountTokens { get; set; }
+
     public virtual DbSet<TblAd> TblAds { get; set; }
 
     public virtual DbSet<TblAdmin> TblAdmins { get; set; }
@@ -68,6 +70,28 @@ public partial class AppDbContext : DbContext
             entity.HasOne(d => d.UpdatedByAdmin).WithMany(p => p.TblAboutAndAppData)
                 .HasForeignKey(d => d.UpdatedByAdminId)
                 .HasConstraintName("FK_AboutAndAppData_UpdatedByAdmin");
+        });
+
+        modelBuilder.Entity<TblAccountToken>(entity =>
+        {
+            entity.HasKey(e => e.AccountTokenId).HasName("PK__Tbl_Acco__B418779C8A142287");
+
+            entity.ToTable("Tbl_AccountToken");
+
+            entity.HasIndex(e => new { e.AccountType, e.AccountId, e.Purpose, e.CreatedAt }, "IX_Tbl_AccountToken_Account_Purpose").IsDescending(false, false, false, true);
+
+            entity.HasIndex(e => e.TokenHash, "UX_Tbl_AccountToken_TokenHash").IsUnique();
+
+            entity.Property(e => e.AccountTokenId)
+                .HasMaxLength(26)
+                .IsUnicode(false);
+            entity.Property(e => e.AccountId)
+                .HasMaxLength(26)
+                .IsUnicode(false);
+            entity.Property(e => e.AccountType).HasMaxLength(10);
+            entity.Property(e => e.CreatedAt).HasDefaultValueSql("(sysdatetimeoffset())", "DF_AccountToken_CreatedAt");
+            entity.Property(e => e.Purpose).HasMaxLength(20);
+            entity.Property(e => e.TokenHash).HasMaxLength(128);
         });
 
         modelBuilder.Entity<TblAd>(entity =>
@@ -387,13 +411,22 @@ public partial class AppDbContext : DbContext
 
             entity.ToTable("Tbl_Newsletter");
 
+            entity.HasIndex(e => e.ConfirmTokenHash, "UX_Tbl_Newsletter_ConfirmTokenHash")
+                .IsUnique()
+                .HasFilter("([ConfirmTokenHash] IS NOT NULL AND [IsDeleted]=(0))");
+
             entity.HasIndex(e => e.Email, "UX_Tbl_Newsletter_Email_NotDeleted")
                 .IsUnique()
                 .HasFilter("([IsDeleted]=(0))");
 
+            entity.HasIndex(e => e.UnsubscribeTokenHash, "UX_Tbl_Newsletter_UnsubscribeTokenHash")
+                .IsUnique()
+                .HasFilter("([UnsubscribeTokenHash] IS NOT NULL AND [IsDeleted]=(0))");
+
             entity.Property(e => e.NewsletterId)
                 .HasMaxLength(26)
                 .IsUnicode(false);
+            entity.Property(e => e.ConfirmTokenHash).HasMaxLength(128);
             entity.Property(e => e.CreatedAt).HasDefaultValueSql("(sysdatetimeoffset())", "DF_Newsletter_CreatedAt");
             entity.Property(e => e.DeletedByAdminId)
                 .HasMaxLength(26)
@@ -402,6 +435,7 @@ public partial class AppDbContext : DbContext
             entity.Property(e => e.FullName).HasMaxLength(100);
             entity.Property(e => e.IsActive).HasDefaultValue(true, "DF_Newsletter_IsActive");
             entity.Property(e => e.SubscribedAt).HasDefaultValueSql("(sysdatetimeoffset())", "DF_Newsletter_SubscribedAt");
+            entity.Property(e => e.UnsubscribeTokenHash).HasMaxLength(128);
 
             entity.HasOne(d => d.DeletedByAdmin).WithMany(p => p.TblNewsletters)
                 .HasForeignKey(d => d.DeletedByAdminId)

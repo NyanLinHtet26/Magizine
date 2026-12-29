@@ -6,6 +6,7 @@ using Magizine.Shared.Enums;
 using Magizine.Shared.Exceptions;
 using Magizine.Shared.JsonResources;
 using Magizine.Shared.Security;
+using Magizine.Shared.Services;
 using MagizinePublic.Api.Features.Article;
 using MagizinePublic.Api.Features.ArticleCategory;
 using MagizinePublic.Api.Features.Auth;
@@ -341,6 +342,8 @@ public static class FeatureManager
 
     private static WebApplicationBuilder AddSecurityServices(this WebApplicationBuilder builder)
     {
+        builder.Services.Configure<AppUrlOptions>(builder.Configuration.GetSection(AppUrlOptions.SectionName));
+        builder.Services.AddSingleton<IEmailSender, DevLogEmailSender>();
         builder.Services.AddSingleton(TimeProvider.System);
         builder.Services.AddSingleton<PasswordHasher>();
         builder.Services.AddSingleton<JwtTokenGenerator>();

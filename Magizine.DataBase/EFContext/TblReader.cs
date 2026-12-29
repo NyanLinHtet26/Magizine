@@ -45,6 +45,8 @@ public partial class TblReader
 
     public string? ActiveSessionId { get; set; }
 
+    public DateTimeOffset? EmailVerifiedAt { get; set; }
+
     public virtual TblAdmin? DeletedByAdmin { get; set; }
 
     public virtual TblAuthor? TblAuthor { get; set; }

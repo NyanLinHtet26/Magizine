@@ -34,6 +34,7 @@ public sealed class RequestArticleService
     private readonly IHttpContextAccessor _httpContextAccessor;
     private readonly ILogger<RequestArticleService> _logger;
     private readonly TimeProvider _timeProvider;
+    private readonly IEmailSender? _emailSender;
 
     private string? AuthorizedAdminId =>
         _httpContextAccessor.HttpContext?.User?.FindFirst(MagizineClaims.Subject)?.Value;
@@ -48,7 +49,8 @@ public sealed class RequestArticleService
         IStoryHtmlSanitizer htmlSanitizer,
         IHttpContextAccessor httpContextAccessor,
         ILogger<RequestArticleService> logger,
-        TimeProvider? timeProvider = null)
+        TimeProvider? timeProvider = null,
+        IEmailSender? emailSender = null)
     {
         _db = db;
         _dapperService = dapperService;
@@ -57,6 +59,7 @@ public sealed class RequestArticleService
         _httpContextAccessor = httpContextAccessor;
         _logger = logger;
         _timeProvider = timeProvider ?? TimeProvider.System;
+        _emailSender = emailSender;
     }
 
     public async Task<Result<PagedResult<RequestArticleResModel>>> GetRequestArticleList(RequestArticleListReqModel req, CancellationToken ct = default)
@@ -407,7 +410,33 @@ public sealed class RequestArticleService
                 }
 
                 await _db.SaveChangesAsync(ct);
+
+                if (_emailSender is not null && !string.IsNullOrWhiteSpace(reader.Email))
+                {
+                    try
+                    {
+                        var pitchTitles = string.Join(", ", waiting.Select(p => $"\"{p.Title}\""));
+                        await _emailSender.SendAsync(
+                            new EmailMessage(
+                                reader.Email,
+                                "Update on your room252 pitch",
+                                $"Thank you for pitching to room252 ({pitchTitles}). The editorial desk decided not to commission this pitch at this time."),
+                            ct);
+                    }
+                    catch (Exception emailEx)
+                    {
+                        _logger.LogWarning(emailEx, "Failed to send pitch declined email to '{Email}'", reader.Email);
+                    }
+                }
+
                 return Result<string>.Success("The request to write was declined.");
+            }
+
+            if (!reader.EmailVerifiedAt.HasValue)
+            {
+                return Result<string>.Error(
+                    JsonResource.Validation,
+                    "This reader must verify their email address before writing can be opened.");
             }
 
             var chosen = waiting.FirstOrDefault(pitch => pitch.RequestArticleId == req.RequestArticleId);

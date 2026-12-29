@@ -1,6 +1,7 @@
 using Magizine.Shared.Enums;
 using Magizine.Shared.JsonResources;
 using Magizine.Shared.Models;
+using Magizine.Shared.Models.Auth;
 using Magizine.Shared.Models.Reader;
 using Magizine.Shared.Security;
 using Microsoft.AspNetCore.Authorization;
@@ -141,6 +142,47 @@ public sealed class AuthController : ControllerBase
             ClearAuthCookies();
         }
 
+        return Ok(result);
+    }
+
+    [AllowAnonymous]
+    [EnableRateLimiting("auth-strict")]
+    [HttpPost("ForgotPassword")]
+    public async Task<IActionResult> ForgotPassword([FromBody] ForgotPasswordReqModel reqModel, CancellationToken ct)
+    {
+        var result = await _authService.ForgotPasswordAsync(reqModel, ct);
+        return Ok(result);
+    }
+
+    [AllowAnonymous]
+    [EnableRateLimiting("auth-strict")]
+    [HttpPost("ResetPassword")]
+    public async Task<IActionResult> ResetPassword([FromBody] ResetPasswordReqModel reqModel, CancellationToken ct)
+    {
+        var result = await _authService.ResetPasswordAsync(reqModel, ct);
+        if (result.IsSuccess)
+        {
+            ClearAuthCookies();
+        }
+
+        return Ok(result);
+    }
+
+    [AllowAnonymous]
+    [EnableRateLimiting("auth-strict")]
+    [HttpPost("VerifyEmail")]
+    public async Task<IActionResult> VerifyEmail([FromBody] VerifyEmailReqModel reqModel, CancellationToken ct)
+    {
+        var result = await _authService.VerifyEmailAsync(reqModel, ct);
+        return Ok(result);
+    }
+
+    [Authorize(Policy = MagizineClaims.ReaderPolicy)]
+    [EnableRateLimiting("auth-strict")]
+    [HttpPost("ResendVerification")]
+    public async Task<IActionResult> ResendVerification(CancellationToken ct)
+    {
+        var result = await _authService.ResendVerificationAsync(ct);
         return Ok(result);
     }
 

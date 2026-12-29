@@ -81,6 +81,8 @@ public sealed class ReaderProfileResModel
     /// The person keeps this sign-in; the desk opens and closes with the flag.
     /// </summary>
     public bool AuthorDeskOpen { get; set; }
+    public DateTimeOffset? EmailVerifiedAt { get; set; }
+    public bool IsEmailVerified => EmailVerifiedAt.HasValue;
     public DateTimeOffset? LastLoginAt { get; set; }
     public DateTimeOffset CreatedAt { get; set; }
     public DateTimeOffset? UpdatedAt { get; set; }

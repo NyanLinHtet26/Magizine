@@ -24,4 +24,20 @@ public sealed class NewsletterController : ControllerBase
         var result = await _newsletterService.SubscribeAsync(reqModel, ct);
         return Ok(result);
     }
+
+    [EnableRateLimiting("auth-strict")]
+    [HttpPost("confirm")]
+    public async Task<IActionResult> Confirm([FromBody] NewsletterTokenReqModel reqModel, CancellationToken ct)
+    {
+        var result = await _newsletterService.ConfirmAsync(reqModel, ct);
+        return Ok(result);
+    }
+
+    [EnableRateLimiting("auth-strict")]
+    [HttpPost("unsubscribe")]
+    public async Task<IActionResult> Unsubscribe([FromBody] NewsletterTokenReqModel reqModel, CancellationToken ct)
+    {
+        var result = await _newsletterService.UnsubscribeAsync(reqModel, ct);
+        return Ok(result);
+    }
 }

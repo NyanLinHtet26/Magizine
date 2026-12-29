@@ -45,6 +45,8 @@ public partial class TblArticle
 
     public int ViewCount { get; set; }
 
+    public int? ReadMinutes { get; set; }
+
     public virtual TblArticleCategory ArticleCategory { get; set; } = null!;
 
     public virtual TblAuthor Author { get; set; } = null!;

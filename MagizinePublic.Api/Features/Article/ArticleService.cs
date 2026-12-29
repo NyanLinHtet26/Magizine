@@ -34,12 +34,12 @@ public sealed class ArticleService
     private string? CallerReaderId =>
         _httpContextAccessor.HttpContext?.User?.FindFirst(MagizineClaims.Subject)?.Value;
 
-    public async Task<Result<PagedResult<ArticleResModel>>> GetPublishedArticlesAsync(ArticleListReqModel req, CancellationToken ct = default)
+    public async Task<Result<PagedResult<ArticleCardResModel>>> GetPublishedArticlesAsync(ArticleListReqModel req, CancellationToken ct = default)
     {
         try
         {
             var pageReq = PageRequest.Create(req.Page, req.PageSize);
-            
+
             var parameters = new
             {
                 p_search_keyword = req.SearchKeyword,
@@ -48,15 +48,17 @@ public sealed class ArticleService
                 p_status = "Published", // PUBLIC API RULE: STRICTLY Published
                 p_is_featured = req.IsFeatured,
                 p_is_spotlight = req.IsSpotlight,
+                p_has_cover = req.HasCover,
+                p_exclude_article_id = req.ExcludeArticleId,
                 p_page = pageReq.Page,
                 p_page_size = pageReq.PageSize
             };
 
-            var paged = await _dapperService.GetPagedListAsync<ArticleResModel>(
-                "fn_get_article_list", 
-                parameters, 
-                "ArticleId", 
-                pageReq);
+            var (totalCount, items) = await _dapperService.GetMultipleListAsync<long, ArticleCardResModel>(
+                "fn_get_article_list",
+                parameters);
+
+            var paged = PagedResult<ArticleCardResModel>.Create(items, totalCount, pageReq);
 
             if (paged.Items.Count > 0)
             {
@@ -88,11 +90,11 @@ public sealed class ArticleService
                 }
             }
 
-            return Result<PagedResult<ArticleResModel>>.Success(paged);
+            return Result<PagedResult<ArticleCardResModel>>.Success(paged);
         }
         catch (Exception ex)
         {
-            return Result<PagedResult<ArticleResModel>>.Error(ex, "ME#999", e => _logger.LogError(e, "Error retrieving public article list via Dapper"));
+            return Result<PagedResult<ArticleCardResModel>>.Error(ex, JsonResource.Fail, e => _logger.LogError(e, "Error retrieving public article list via Dapper"));
         }
     }
 

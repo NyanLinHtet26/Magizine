@@ -154,6 +154,7 @@ CREATE TABLE dbo.Tbl_Article (
     IsFeatured        BIT NOT NULL CONSTRAINT DF_Article_IsFeatured DEFAULT 0,
     IsSpotlight       BIT NOT NULL CONSTRAINT DF_Article_IsSpotlight DEFAULT 0,
     ViewCount         INT NOT NULL CONSTRAINT DF_Article_ViewCount DEFAULT 0,
+    ReadMinutes       INT NULL,
     CreatedAt         DATETIMEOFFSET NOT NULL CONSTRAINT DF_Article_CreatedAt DEFAULT SYSDATETIMEOFFSET(),
     UpdatedAt         DATETIMEOFFSET NULL,
     IsDeleted         BIT NOT NULL CONSTRAINT DF_Article_IsDeleted DEFAULT 0,
@@ -612,14 +613,16 @@ GO
 
 -- Procedure: fn_get_article_list
 CREATE OR ALTER PROCEDURE dbo.fn_get_article_list
-    @p_search_keyword NVARCHAR(200) = NULL,
-    @p_category_id    VARCHAR(26)   = NULL,
-    @p_author_id      VARCHAR(26)   = NULL,
-    @p_status         NVARCHAR(20)  = NULL,
-    @p_is_featured    BIT           = NULL,
-    @p_is_spotlight   BIT           = NULL,
-    @p_page           INT           = 1,
-    @p_page_size      INT           = 10
+    @p_search_keyword     NVARCHAR(200) = NULL,
+    @p_category_id        VARCHAR(26)   = NULL,
+    @p_author_id          VARCHAR(26)   = NULL,
+    @p_status             NVARCHAR(20)  = NULL,
+    @p_is_featured        BIT           = NULL,
+    @p_is_spotlight       BIT           = NULL,
+    @p_has_cover          BIT           = NULL,
+    @p_exclude_article_id VARCHAR(26)   = NULL,
+    @p_page               INT           = 1,
+    @p_page_size          INT           = 10
 AS
 BEGIN
     SET NOCOUNT ON;
@@ -640,15 +643,19 @@ BEGIN
       AND (@p_author_id IS NULL OR @p_author_id = '' OR ar.AuthorId = @p_author_id)
       AND (@p_status IS NULL OR @p_status = N'' OR ar.[Status] = @p_status)
       AND (@p_is_featured IS NULL OR ar.IsFeatured = @p_is_featured)
-      AND (@p_is_spotlight IS NULL OR ar.IsSpotlight = @p_is_spotlight);
+      AND (@p_is_spotlight IS NULL OR ar.IsSpotlight = @p_is_spotlight)
+      AND (@p_has_cover IS NULL
+           OR (@p_has_cover = 1 AND NULLIF(LTRIM(RTRIM(ar.PhotoUrl)), N'') IS NOT NULL)
+           OR (@p_has_cover = 0 AND NULLIF(LTRIM(RTRIM(ar.PhotoUrl)), N'') IS NULL))
+      AND (@p_exclude_article_id IS NULL OR @p_exclude_article_id = '' OR ar.ArticleId <> @p_exclude_article_id);
+
+    SELECT @v_total AS TotalCount;
 
     SELECT 
-        @v_total AS TotalCount,
         ar.ArticleId,
         ar.Title,
         ar.SubTitle,
         ar.Slug,
-        ar.Body,
         ar.PhotoUrl,
         ar.PhotoCaption,
         ar.PhotoCredit,
@@ -656,8 +663,10 @@ BEGIN
         c.[Name] AS CategoryName,
         ar.AuthorId,
         CONCAT(a.FirstName, N' ', a.LastName) AS AuthorName,
+        a.Slug AS AuthorSlug,
         ar.[Status],
         ar.PublishedAt,
+        ar.ReadMinutes,
         ar.IsFeatured,
         ar.IsSpotlight,
         ar.CreatedAt,
@@ -672,7 +681,11 @@ BEGIN
       AND (@p_status IS NULL OR @p_status = N'' OR ar.[Status] = @p_status)
       AND (@p_is_featured IS NULL OR ar.IsFeatured = @p_is_featured)
       AND (@p_is_spotlight IS NULL OR ar.IsSpotlight = @p_is_spotlight)
-    ORDER BY COALESCE(ar.PublishedAt, ar.CreatedAt) DESC
+      AND (@p_has_cover IS NULL
+           OR (@p_has_cover = 1 AND NULLIF(LTRIM(RTRIM(ar.PhotoUrl)), N'') IS NOT NULL)
+           OR (@p_has_cover = 0 AND NULLIF(LTRIM(RTRIM(ar.PhotoUrl)), N'') IS NULL))
+      AND (@p_exclude_article_id IS NULL OR @p_exclude_article_id = '' OR ar.ArticleId <> @p_exclude_article_id)
+    ORDER BY COALESCE(ar.PublishedAt, ar.CreatedAt) DESC, ar.ArticleId DESC
     OFFSET @v_offset ROWS
     FETCH NEXT @p_page_size ROWS ONLY;
 END;
@@ -699,8 +712,10 @@ BEGIN
         c.[Name] AS CategoryName,
         ar.AuthorId,
         CONCAT(a.FirstName, N' ', a.LastName) AS AuthorName,
+        a.Slug AS AuthorSlug,
         ar.[Status],
         ar.PublishedAt,
+        ar.ReadMinutes,
         ar.IsFeatured,
         ar.IsSpotlight,
         ar.CreatedAt,
@@ -734,8 +749,10 @@ BEGIN
         c.[Name] AS CategoryName,
         ar.AuthorId,
         CONCAT(a.FirstName, N' ', a.LastName) AS AuthorName,
+        a.Slug AS AuthorSlug,
         ar.[Status],
         ar.PublishedAt,
+        ar.ReadMinutes,
         ar.IsFeatured,
         ar.IsSpotlight,
         ar.CreatedAt,

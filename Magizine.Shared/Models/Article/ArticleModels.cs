@@ -51,9 +51,11 @@ public sealed class ArticleResModel
 
     public string AuthorId { get; set; } = null!;
     public string AuthorName { get; set; } = null!;
+    public string AuthorSlug { get; set; } = string.Empty;
 
     public string Status { get; set; } = null!;
     public DateTimeOffset? PublishedAt { get; set; }
+    public int? ReadMinutes { get; set; }
     
     public bool IsFeatured { get; set; }
     public bool IsSpotlight { get; set; }
@@ -75,6 +77,41 @@ public sealed class ArticleResModel
     /// Ordered gallery photos associated with this article (from dbo.Tbl_ArticlePhoto).
     /// </summary>
     public List<ArticlePhotoResModel> Photos { get; set; } = [];
+}
+
+/// <summary>
+/// Lightweight article card returned by list endpoints (<c>GET /api/public/article/list</c>,
+/// <c>POST /api/admin/article/List</c>). Deliberately omits <c>Body</c> and <c>Photos</c>.
+/// </summary>
+public sealed class ArticleCardResModel
+{
+    public string ArticleId { get; set; } = null!;
+    public string Title { get; set; } = null!;
+    public string? SubTitle { get; set; }
+    public string Slug { get; set; } = null!;
+    public string? PhotoUrl { get; set; }
+    public string? PhotoCaption { get; set; }
+    public string? PhotoCredit { get; set; }
+
+    public string ArticleCategoryId { get; set; } = null!;
+    public string CategoryName { get; set; } = null!;
+
+    public string AuthorId { get; set; } = null!;
+    public string AuthorName { get; set; } = null!;
+    public string AuthorSlug { get; set; } = string.Empty;
+
+    public string Status { get; set; } = null!;
+    public DateTimeOffset? PublishedAt { get; set; }
+    public int? ReadMinutes { get; set; }
+
+    public bool IsFeatured { get; set; }
+    public bool IsSpotlight { get; set; }
+
+    public DateTimeOffset CreatedAt { get; set; }
+    public DateTimeOffset? UpdatedAt { get; set; }
+
+    public bool IsBookmarked { get; set; }
+    public int BookmarkCount { get; set; }
 }
 
 public sealed class ArticleDetailReqModel
@@ -184,6 +221,8 @@ public sealed class ChangeArticleStatusReqModel
 
     public bool? IsFeatured { get; set; }
     public bool? IsSpotlight { get; set; }
+    public bool? HasCover { get; set; }
+    public string? ExcludeArticleId { get; set; }
 }
 
 public sealed class ArticleListReqModel
@@ -196,6 +235,8 @@ public sealed class ArticleListReqModel
     public string? Status { get; set; }
     public bool? IsFeatured { get; set; }
     public bool? IsSpotlight { get; set; }
+    public bool? HasCover { get; set; }
+    public string? ExcludeArticleId { get; set; }
 }
 
 public sealed class PurgeExpiredPhotosReqModel

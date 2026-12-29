@@ -193,6 +193,7 @@ public sealed class RequestArticleService
                     SubTitle = request.SubTitle,
                     Slug = slug,
                     Body = sanitizedBody,
+                    ReadMinutes = ReadMinutesCalculator.Calculate(sanitizedBody),
                     PhotoUrl = request.PhotoUrl,
                     PhotoCaption = request.PhotoCaption,
                     PhotoCredit = request.PhotoCredit,

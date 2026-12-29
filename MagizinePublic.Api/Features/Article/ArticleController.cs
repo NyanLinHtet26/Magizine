@@ -19,7 +19,7 @@ public sealed class ArticleController : ControllerBase
     }
 
     [HttpGet("list")]
-    public async Task<ActionResult<Result<PagedResult<ArticleResModel>>>> GetList([FromQuery] ArticleListReqModel reqModel, CancellationToken ct)
+    public async Task<ActionResult<Result<PagedResult<ArticleCardResModel>>>> GetList([FromQuery] ArticleListReqModel reqModel, CancellationToken ct)
     {
         var result = await _articleService.GetPublishedArticlesAsync(reqModel, ct);
         return Ok(result);

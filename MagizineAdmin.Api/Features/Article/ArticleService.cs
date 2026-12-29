@@ -46,7 +46,7 @@ public sealed class ArticleService
         _timeProvider = timeProvider ?? TimeProvider.System;
     }
 
-    public async Task<Result<PagedResult<ArticleResModel>>> GetArticleList(ArticleListReqModel req, CancellationToken ct = default)
+    public async Task<Result<PagedResult<ArticleCardResModel>>> GetArticleList(ArticleListReqModel req, CancellationToken ct = default)
     {
         try
         {
@@ -60,21 +60,23 @@ public sealed class ArticleService
                 p_status = req.Status,
                 p_is_featured = req.IsFeatured,
                 p_is_spotlight = req.IsSpotlight,
+                p_has_cover = req.HasCover,
+                p_exclude_article_id = req.ExcludeArticleId,
                 p_page = pageReq.Page,
                 p_page_size = pageReq.PageSize
             };
 
-            var paged = await _dapperService.GetPagedListAsync<ArticleResModel>(
+            var (totalCount, items) = await _dapperService.GetMultipleListAsync<long, ArticleCardResModel>(
                 "fn_get_article_list",
-                parameters,
-                "ArticleId",
-                pageReq);
+                parameters);
 
-            return Result<PagedResult<ArticleResModel>>.Success(paged);
+            var paged = PagedResult<ArticleCardResModel>.Create(items, totalCount, pageReq);
+
+            return Result<PagedResult<ArticleCardResModel>>.Success(paged);
         }
         catch (Exception ex)
         {
-            return Result<PagedResult<ArticleResModel>>.Error(ex, JsonResource.Fail, e => _logger.LogError(e, "Error retrieving article list via Dapper"));
+            return Result<PagedResult<ArticleCardResModel>>.Error(ex, JsonResource.Fail, e => _logger.LogError(e, "Error retrieving article list via Dapper"));
         }
     }
 
@@ -175,6 +177,7 @@ public sealed class ArticleService
                 SubTitle = req.SubTitle?.Trim(),
                 Slug = slug,
                 Body = sanitizedBody,
+                ReadMinutes = ReadMinutesCalculator.Calculate(sanitizedBody),
                 PhotoUrl = coverPhotoUrl,
                 PhotoCaption = req.PhotoCaption?.Trim(),
                 PhotoCredit = req.PhotoCredit?.Trim(),
@@ -370,9 +373,11 @@ public sealed class ArticleService
                 }
             }
 
+            var sanitizedBody = _htmlSanitizer.Sanitize(req.Body);
             article.Title = req.Title.Trim();
             article.SubTitle = req.SubTitle?.Trim();
-            article.Body = _htmlSanitizer.Sanitize(req.Body);
+            article.Body = sanitizedBody;
+            article.ReadMinutes = ReadMinutesCalculator.Calculate(sanitizedBody);
             article.ArticleCategoryId = req.ArticleCategoryId;
             article.AuthorId = req.AuthorId;
             article.UpdatedAt = now;

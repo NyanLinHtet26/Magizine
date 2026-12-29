@@ -102,7 +102,9 @@ public static class FeatureManager
             }
 
             policy
-                .WithOrigins(corsOptions.AllowedOrigins)
+                .WithOrigins(DevelopmentCorsOrigins.Expand(
+                    corsOptions.AllowedOrigins,
+                    builder.Environment.IsDevelopment()))
                 .WithMethods("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS")
                 // Tight on purpose. A custom request header needs adding here, and the preflight
                 // failure that results is a clear signal rather than a silent open door.

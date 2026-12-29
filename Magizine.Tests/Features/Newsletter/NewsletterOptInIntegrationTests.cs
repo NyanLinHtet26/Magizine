@@ -77,7 +77,8 @@ public sealed class NewsletterOptInIntegrationTests : IDisposable
                     ["Jwt:AccessTokenExpiryMinutes"] = "15",
                     ["RateLimiting:PitchSubmitPermitLimit"] = "100",
                     ["RateLimiting:AuthStrictPermitLimit"] = "100",
-                    ["AppUrls:PublicBaseUrl"] = "http://localhost:3000"
+                    ["AppUrls:PublicBaseUrl"] = "http://localhost:3000",
+                    ["Email:Provider"] = "DevLog"
                 });
             });
 

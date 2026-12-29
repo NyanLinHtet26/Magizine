@@ -99,7 +99,8 @@ public sealed class AccountRecoveryAndVerificationTests : IDisposable
                     ["Jwt:Key"] = TestJwtKey,
                     ["Jwt:AccessTokenExpiryMinutes"] = "15",
                     ["RateLimiting:AuthStrictPermitLimit"] = "100",
-                    ["AppUrls:PublicBaseUrl"] = "http://localhost:3000"
+                    ["AppUrls:PublicBaseUrl"] = "http://localhost:3000",
+                    ["Email:Provider"] = "DevLog"
                 });
             });
 
@@ -126,7 +127,8 @@ public sealed class AccountRecoveryAndVerificationTests : IDisposable
                     ["Jwt:Key"] = TestJwtKey,
                     ["Jwt:AccessTokenExpiryMinutes"] = "15",
                     ["RateLimiting:AuthStrictPermitLimit"] = "100",
-                    ["AppUrls:AdminBaseUrl"] = "http://localhost:3001"
+                    ["AppUrls:AdminBaseUrl"] = "http://localhost:3001",
+                    ["Email:Provider"] = "DevLog"
                 });
             });
 

@@ -65,7 +65,8 @@ public sealed class PublicNewsletterContactTests : IDisposable
                     ["Jwt:Audience"] = "magizine-public-api",
                     ["Jwt:Key"] = TestJwtKey,
                     ["Jwt:AccessTokenExpiryMinutes"] = "30",
-                    ["RateLimiting:PitchSubmitPermitLimit"] = "20"
+                    ["RateLimiting:PitchSubmitPermitLimit"] = "20",
+                    ["Email:Provider"] = "DevLog"
                 });
             });
 

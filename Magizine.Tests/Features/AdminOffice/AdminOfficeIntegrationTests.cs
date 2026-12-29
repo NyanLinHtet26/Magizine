@@ -405,17 +405,25 @@ public sealed class AdminOfficeIntegrationTests : IDisposable
             .Content.ReadFromJsonAsync<Result<PagedResult<ContactMessageResModel>>>(JsonOptions);
         contactListAfterDelete!.Data!.Items.Should().BeEmpty();
 
-        // Ads Create (reject javascript: URL, accept valid https URL)
-        var badAd = await (await adminClient.PostAsJsonAsync(
-                "/api/admin/ad/Create",
-                new CreateAdReqModel { Title = "Bad", TargetUrl = "javascript:alert(1)", Placement = "Sidebar" }))
+        // Ads Create (multipart: reject javascript: URL, accept valid https URL)
+        using var badForm = new MultipartFormDataContent
+        {
+            { new StringContent("Bad"), "Title" },
+            { new StringContent("javascript:alert(1)"), "TargetUrl" },
+            { new StringContent("Sidebar"), "Placement" }
+        };
+        var badAd = await (await adminClient.PostAsync("/api/admin/ad/Create", badForm))
             .Content.ReadFromJsonAsync<Result<AdResModel>>(JsonOptions);
         badAd!.IsSuccess.Should().BeFalse();
         badAd.RespCode.Should().Be(JsonResource.Validation);
 
-        var goodAd = await (await adminClient.PostAsJsonAsync(
-                "/api/admin/ad/Create",
-                new CreateAdReqModel { Title = "Autumn Print", TargetUrl = "https://room252.example/print", Placement = "Sidebar" }))
+        using var goodForm = new MultipartFormDataContent
+        {
+            { new StringContent("Autumn Print"), "Title" },
+            { new StringContent("https://room252.example/print"), "TargetUrl" },
+            { new StringContent("Sidebar"), "Placement" }
+        };
+        var goodAd = await (await adminClient.PostAsync("/api/admin/ad/Create", goodForm))
             .Content.ReadFromJsonAsync<Result<AdResModel>>(JsonOptions);
         goodAd!.IsSuccess.Should().BeTrue();
         goodAd.Data!.Placement.Should().Be("Sidebar");

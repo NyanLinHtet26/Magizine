@@ -875,10 +875,7 @@ public sealed class AuthService
         {
             var link = _appUrls.BuildPublicUrl($"/reader/verify-email?token={Uri.EscapeDataString(rawToken)}");
             await _emailSender.SendAsync(
-                new EmailMessage(
-                    toEmail,
-                    "Verify your room252 email address",
-                    $"Confirm your email address by visiting:\n{link}\n\nThis link expires in 24 hours."),
+                EditorialEmailTemplateBuilder.BuildVerifyEmail(toEmail, link),
                 ct);
         }
         catch (Exception ex)
@@ -898,10 +895,7 @@ public sealed class AuthService
         {
             var link = _appUrls.BuildPublicUrl($"/reader/reset-password?token={Uri.EscapeDataString(rawToken)}");
             await _emailSender.SendAsync(
-                new EmailMessage(
-                    toEmail,
-                    "Reset your room252 password",
-                    $"Reset your password by visiting:\n{link}\n\nThis link expires in 30 minutes and can be used once."),
+                EditorialEmailTemplateBuilder.BuildReaderResetPassword(toEmail, link),
                 ct);
         }
         catch (Exception ex)

@@ -415,12 +415,9 @@ public sealed class RequestArticleService
                 {
                     try
                     {
-                        var pitchTitles = string.Join(", ", waiting.Select(p => $"\"{p.Title}\""));
+                        var pitchTitles = waiting.Select(p => p.Title).ToList();
                         await _emailSender.SendAsync(
-                            new EmailMessage(
-                                reader.Email,
-                                "Update on your room252 pitch",
-                                $"Thank you for pitching to room252 ({pitchTitles}). The editorial desk decided not to commission this pitch at this time."),
+                            EditorialEmailTemplateBuilder.BuildPitchDeclined(reader.Email, pitchTitles),
                             ct);
                     }
                     catch (Exception emailEx)

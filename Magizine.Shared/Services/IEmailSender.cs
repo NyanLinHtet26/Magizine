@@ -3,11 +3,13 @@ namespace Magizine.Shared.Services;
 public sealed record EmailMessage(
     string To,
     string Subject,
-    string TextBody);
+    string TextBody,
+    string? HtmlBody = null);
 
 /// <summary>
-/// Outbound transactional email abstraction. Development uses <see cref="DevLogEmailSender"/>
-/// (log-only, zero credentials); swap with an SMTP/provider implementation for production.
+/// Outbound transactional email abstraction. Uses <see cref="SmtpEmailSender"/> when
+/// <c>Email:Provider</c> is <c>Smtp</c> and <see cref="DevLogEmailSender"/> for local/test
+/// log-only mode.
 /// </summary>
 public interface IEmailSender
 {

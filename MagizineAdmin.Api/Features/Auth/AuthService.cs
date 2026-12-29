@@ -561,10 +561,7 @@ public sealed class AuthService
                     {
                         var link = _appUrls.BuildAdminUrl($"/admin/reset-password?token={Uri.EscapeDataString(rawToken)}");
                         await _emailSender.SendAsync(
-                            new EmailMessage(
-                                admin.Email,
-                                "Reset your room252 staff desk password",
-                                $"Reset your staff desk password by visiting:\n{link}\n\nThis link expires in 30 minutes and can be used once."),
+                            EditorialEmailTemplateBuilder.BuildAdminResetPassword(admin.Email, link),
                             ct);
                     }
                     catch (Exception emailEx)

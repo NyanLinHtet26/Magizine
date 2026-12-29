@@ -329,7 +329,7 @@ public static class FeatureManager
     private static WebApplicationBuilder AddSecurityServices(this WebApplicationBuilder builder)
     {
         builder.Services.Configure<AppUrlOptions>(builder.Configuration.GetSection(AppUrlOptions.SectionName));
-        builder.Services.AddSingleton<IEmailSender, DevLogEmailSender>();
+        builder.Services.AddMagizineEmailSender(builder.Configuration, builder.Environment, "MagizineAdmin.Api");
         builder.Services.AddSingleton(TimeProvider.System);
         builder.Services.AddSingleton<PasswordHasher>();
         builder.Services.AddSingleton<JwtTokenGenerator>();

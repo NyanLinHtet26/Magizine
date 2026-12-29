@@ -216,10 +216,7 @@ public sealed class NewsletterService
             var unsubscribeUrl = _appUrls.BuildPublicUrl($"/newsletter/unsubscribe?token={Uri.EscapeDataString(unsubscribeToken)}");
 
             await _emailSender.SendAsync(
-                new EmailMessage(
-                    email,
-                    "Confirm your room252 newsletter subscription",
-                    $"Confirm your subscription by visiting:\n{confirmUrl}\n\nYou can unsubscribe at any time:\n{unsubscribeUrl}"),
+                EditorialEmailTemplateBuilder.BuildNewsletterConfirm(email, confirmUrl, unsubscribeUrl),
                 ct);
         }
         catch (Exception ex)

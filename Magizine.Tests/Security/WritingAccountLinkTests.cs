@@ -26,7 +26,8 @@ public class WritingAccountLinkTests
         var reader = new TblReader
         {
             ReaderId = "reader", Username = "reader", Email = "reader@example.test",
-            FirstName = "Test", LastName = "Reader", PasswordHash = "not-used", IsActive = true
+            FirstName = "Test", LastName = "Reader", PasswordHash = "not-used", IsActive = true,
+            EmailVerifiedAt = DateTimeOffset.UtcNow
         };
         var existing = new TblAuthor
         {

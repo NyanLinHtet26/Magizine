@@ -251,6 +251,7 @@ public sealed class NotificationTriggersIntegrationTests : IDisposable
                 Username = "mya",
                 Email = "mya@example.test",
                 PasswordHash = "hash",
+                EmailVerifiedAt = now,
                 IsActive = true,
                 CreatedAt = now
             });

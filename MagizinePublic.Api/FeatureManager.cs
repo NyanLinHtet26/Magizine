@@ -7,6 +7,7 @@ using Magizine.Shared.Exceptions;
 using Magizine.Shared.JsonResources;
 using Magizine.Shared.Security;
 using Magizine.Shared.Services;
+using MagizinePublic.Api.Features.Ad;
 using MagizinePublic.Api.Features.Article;
 using MagizinePublic.Api.Features.ArticleCategory;
 using MagizinePublic.Api.Features.Auth;
@@ -392,6 +393,7 @@ public static class FeatureManager
         builder.Services.AddScoped<AuthorArticleService>();
         builder.Services.AddScoped<AuthorNotificationService>();
         builder.Services.AddScoped<AuthorSubscriptionService>();
+        builder.Services.AddScoped<AdService>();
         builder.Services.AddScoped<ArticleCategoryService>();
         builder.Services.AddScoped<ArticleService>();
         builder.Services.AddScoped<BookmarkService>();

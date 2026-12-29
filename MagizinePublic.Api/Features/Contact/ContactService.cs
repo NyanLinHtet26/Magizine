@@ -31,6 +31,12 @@ public sealed class ContactService
     {
         try
         {
+            // Honeypot trap: bots that fill the hidden Website field receive a generic success without persisting.
+            if (!string.IsNullOrWhiteSpace(req.Website))
+            {
+                return Result<string>.Success(string.Empty, "Your message has been sent to the editorial office.");
+            }
+
             var now = _timeProvider.GetUtcNow();
             var id = Ulid.NewUlid().ToString();
 

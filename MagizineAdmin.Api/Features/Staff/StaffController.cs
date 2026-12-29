@@ -63,4 +63,35 @@ public sealed class StaffController : ControllerBase
             ct);
         return Ok(result);
     }
+
+    [HttpPost("Detail")]
+    public async Task<IActionResult> Detail([FromBody] StaffIdReqModel reqModel, CancellationToken ct)
+    {
+        var result = await _staffService.DetailAsync(reqModel.AdminId, ct);
+        return Ok(result);
+    }
+
+    [HttpPost("Update")]
+    public async Task<IActionResult> Update([FromBody] UpdateStaffReqModel reqModel, CancellationToken ct)
+    {
+        var result = await _staffService.UpdateAsync(
+            CurrentAdminId,
+            CurrentAdminName,
+            CurrentAdminRole,
+            reqModel,
+            ct);
+        return Ok(result);
+    }
+
+    [HttpPost("Delete")]
+    public async Task<IActionResult> Delete([FromBody] StaffIdReqModel reqModel, CancellationToken ct)
+    {
+        var result = await _staffService.DeleteAsync(
+            CurrentAdminId,
+            CurrentAdminName,
+            CurrentAdminRole,
+            reqModel.AdminId,
+            ct);
+        return Ok(result);
+    }
 }

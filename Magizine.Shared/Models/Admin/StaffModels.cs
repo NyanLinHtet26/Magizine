@@ -56,6 +56,29 @@ public sealed class ChangeStaffStatusReqModel
     public bool IsActive { get; set; }
 }
 
+public sealed class StaffIdReqModel
+{
+    [Required(ErrorMessage = "AdminId is required.")]
+    [StringLength(26, MinimumLength = 26)]
+    public string AdminId { get; set; } = null!;
+}
+
+public sealed class UpdateStaffReqModel
+{
+    [Required(ErrorMessage = "AdminId is required.")]
+    [StringLength(26, MinimumLength = 26)]
+    public string AdminId { get; set; } = null!;
+
+    [Required(ErrorMessage = "Username is required.")]
+    [StringLength(50, MinimumLength = 3, ErrorMessage = "Username must be between 3 and 50 characters.")]
+    public string Username { get; set; } = null!;
+
+    [Required(ErrorMessage = "Email is required.")]
+    [EmailAddress(ErrorMessage = "Please enter a valid email address.")]
+    [StringLength(100)]
+    public string Email { get; set; } = null!;
+}
+
 public sealed class StaffAccountResModel
 {
     public string AdminId { get; set; } = null!;

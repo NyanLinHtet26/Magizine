@@ -44,4 +44,8 @@ public sealed class PublicContactSubmitReqModel
     [Required(ErrorMessage = "Message is required.")]
     [StringLength(5000, MinimumLength = 5, ErrorMessage = "Message must be between 5 and 5000 characters.")]
     public string MessageBody { get; set; } = null!;
+
+    /// <summary>Hidden honeypot field for bots. Real visitors leave this blank.</summary>
+    [StringLength(200)]
+    public string? Website { get; set; }
 }

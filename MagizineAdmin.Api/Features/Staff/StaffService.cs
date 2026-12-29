@@ -347,4 +347,187 @@ public sealed class StaffService
                 e => _logger.LogError(e, "Error changing status for staff '{AdminId}'", req.AdminId));
         }
     }
+
+    public async Task<Result<StaffAccountResModel>> DetailAsync(
+        string adminId,
+        CancellationToken ct = default)
+    {
+        try
+        {
+            var staff = await _db.TblAdmins
+                .AsNoTracking()
+                .Where(a => a.AdminId == adminId)
+                .Select(a => new StaffAccountResModel
+                {
+                    AdminId = a.AdminId,
+                    Username = a.Username,
+                    Email = a.Email,
+                    Role = a.Role,
+                    IsActive = a.IsActive,
+                    LastLoginAt = a.LastLoginAt,
+                    CreatedAt = a.CreatedAt
+                })
+                .FirstOrDefaultAsync(ct);
+
+            if (staff is null)
+            {
+                return Result<StaffAccountResModel>.Error(JsonResource.NotExist, "Staff account not found.");
+            }
+
+            return Result<StaffAccountResModel>.Success(staff);
+        }
+        catch (Exception ex)
+        {
+            return Result<StaffAccountResModel>.Error(
+                ex,
+                JsonResource.Fail,
+                e => _logger.LogError(e, "Error retrieving staff account '{AdminId}'", adminId));
+        }
+    }
+
+    public async Task<Result<StaffAccountResModel>> UpdateAsync(
+        string actorAdminId,
+        string actorName,
+        string actorRole,
+        UpdateStaffReqModel req,
+        CancellationToken ct = default)
+    {
+        try
+        {
+            var target = await _db.TblAdmins
+                .FirstOrDefaultAsync(a => a.AdminId == req.AdminId, ct);
+
+            if (target is null)
+            {
+                return Result<StaffAccountResModel>.Error(JsonResource.NotExist, "Staff account not found.");
+            }
+
+            var username = req.Username.Trim().ToLowerInvariant();
+            var email = req.Email.Trim().ToLowerInvariant();
+
+            var usernameTaken = await _db.TblAdmins
+                .AsNoTracking()
+                .AnyAsync(a => a.AdminId != target.AdminId && a.Username.ToLower() == username, ct);
+            if (usernameTaken)
+            {
+                return Result<StaffAccountResModel>.Error(
+                    JsonResource.Validation,
+                    "Another staff account is already using this username.");
+            }
+
+            var emailTaken = await _db.TblAdmins
+                .AsNoTracking()
+                .AnyAsync(a => a.AdminId != target.AdminId && a.Email.ToLower() == email, ct);
+            if (emailTaken)
+            {
+                return Result<StaffAccountResModel>.Error(
+                    JsonResource.Validation,
+                    "Another staff account is already using this email address.");
+            }
+
+            target.Username = username;
+            target.Email = email;
+            target.UpdatedAt = _timeProvider.GetUtcNow();
+
+            await _db.SaveChangesAsync(ct);
+
+            await _activityLogger.RecordAsync(
+                actorAdminId,
+                actorName,
+                actorRole,
+                EnumStaffActivityAction.ChangeRole,
+                EnumRelatedEntityType.Admin.ToDbString(),
+                target.AdminId,
+                $"Updated staff account details for {target.Username}.",
+                ct);
+
+            return Result<StaffAccountResModel>.Success(new StaffAccountResModel
+            {
+                AdminId = target.AdminId,
+                Username = target.Username,
+                Email = target.Email,
+                Role = target.Role,
+                IsActive = target.IsActive,
+                LastLoginAt = target.LastLoginAt,
+                CreatedAt = target.CreatedAt
+            });
+        }
+        catch (Exception ex)
+        {
+            return Result<StaffAccountResModel>.Error(
+                ex,
+                JsonResource.Fail,
+                e => _logger.LogError(e, "Error updating staff account '{AdminId}'", req.AdminId));
+        }
+    }
+
+    public async Task<Result<bool>> DeleteAsync(
+        string actorAdminId,
+        string actorName,
+        string actorRole,
+        string targetAdminId,
+        CancellationToken ct = default)
+    {
+        try
+        {
+            var target = await _db.TblAdmins
+                .FirstOrDefaultAsync(a => a.AdminId == targetAdminId, ct);
+
+            if (target is null)
+            {
+                return Result<bool>.Error(JsonResource.NotExist, "Staff account not found.");
+            }
+
+            if (string.Equals(target.Role, MagizineClaims.AdminRole, StringComparison.Ordinal) && target.IsActive)
+            {
+                var otherActiveAdmins = await _db.TblAdmins
+                    .AsNoTracking()
+                    .CountAsync(
+                        a => a.AdminId != target.AdminId
+                             && a.Role == MagizineClaims.AdminRole
+                             && a.IsActive,
+                        ct);
+
+                if (otherActiveAdmins == 0)
+                {
+                    return Result<bool>.Error(
+                        JsonResource.Validation,
+                        "The last active administrator cannot be deleted.");
+                }
+            }
+
+            var now = _timeProvider.GetUtcNow();
+            target.IsActive = false;
+            target.IsDeleted = true;
+            target.DeletedAt = now;
+            target.DeletedByAdminId = string.IsNullOrWhiteSpace(actorAdminId) ? null : actorAdminId;
+            target.ActiveSessionId = null;
+            target.RefreshTokenHash = null;
+            target.RefreshTokenExpiresAt = null;
+            target.PreviousRefreshTokenHash = null;
+            target.PreviousRefreshTokenExpiresAt = null;
+            target.UpdatedAt = now;
+
+            await _db.SaveChangesAsync(ct);
+
+            await _activityLogger.RecordAsync(
+                actorAdminId,
+                actorName,
+                actorRole,
+                EnumStaffActivityAction.PauseStaff,
+                EnumRelatedEntityType.Admin.ToDbString(),
+                target.AdminId,
+                $"Removed staff account {target.Username}.",
+                ct);
+
+            return Result<bool>.Success(true);
+        }
+        catch (Exception ex)
+        {
+            return Result<bool>.Error(
+                ex,
+                JsonResource.Fail,
+                e => _logger.LogError(e, "Error deleting staff account '{AdminId}'", targetAdminId));
+        }
+    }
 }

@@ -25,6 +25,7 @@ SET QUOTED_IDENTIFIER ON;
 SET ANSI_NULLS ON;
 GO
 
+IF OBJECT_ID('dbo.Tbl_StaffActivity', 'U') IS NOT NULL DROP TABLE dbo.Tbl_StaffActivity;
 IF OBJECT_ID('dbo.Tbl_ReaderAuthorSubscription', 'U') IS NOT NULL DROP TABLE dbo.Tbl_ReaderAuthorSubscription;
 IF OBJECT_ID('dbo.Tbl_ReaderBookmark', 'U') IS NOT NULL DROP TABLE dbo.Tbl_ReaderBookmark;
 IF OBJECT_ID('dbo.Tbl_Ads', 'U') IS NOT NULL DROP TABLE dbo.Tbl_Ads;
@@ -152,6 +153,7 @@ CREATE TABLE dbo.Tbl_Article (
     PublishedAt       DATETIMEOFFSET NULL,
     IsFeatured        BIT NOT NULL CONSTRAINT DF_Article_IsFeatured DEFAULT 0,
     IsSpotlight       BIT NOT NULL CONSTRAINT DF_Article_IsSpotlight DEFAULT 0,
+    ViewCount         INT NOT NULL CONSTRAINT DF_Article_ViewCount DEFAULT 0,
     CreatedAt         DATETIMEOFFSET NOT NULL CONSTRAINT DF_Article_CreatedAt DEFAULT SYSDATETIMEOFFSET(),
     UpdatedAt         DATETIMEOFFSET NULL,
     IsDeleted         BIT NOT NULL CONSTRAINT DF_Article_IsDeleted DEFAULT 0,
@@ -405,6 +407,26 @@ GO
 
 CREATE NONCLUSTERED INDEX IX_Tbl_ReaderAuthorSubscription_ReaderId_CreatedAt ON dbo.Tbl_ReaderAuthorSubscription (ReaderId, CreatedAt DESC);
 CREATE NONCLUSTERED INDEX IX_Tbl_ReaderAuthorSubscription_AuthorId          ON dbo.Tbl_ReaderAuthorSubscription (AuthorId);
+GO
+
+-- ----------------------------------------------------------------------------
+-- 14. Tbl_StaffActivity (Immutable Staff Audit Log)
+-- ----------------------------------------------------------------------------
+CREATE TABLE dbo.Tbl_StaffActivity (
+    ActivityId   VARCHAR(26)    NOT NULL PRIMARY KEY,
+    ActorAdminId VARCHAR(26)    NULL CONSTRAINT FK_StaffActivity_Admin REFERENCES dbo.Tbl_Admin(AdminId),
+    ActorName    NVARCHAR(100)  NOT NULL,
+    ActorRole    NVARCHAR(30)   NOT NULL,
+    Action       NVARCHAR(40)   NOT NULL,
+    EntityType   NVARCHAR(50)   NOT NULL,
+    EntityId     VARCHAR(26)    NULL,
+    Summary      NVARCHAR(500)  NOT NULL,
+    CreatedAt    DATETIMEOFFSET NOT NULL CONSTRAINT DF_StaffActivity_CreatedAt DEFAULT SYSDATETIMEOFFSET()
+);
+GO
+
+CREATE NONCLUSTERED INDEX IX_Tbl_StaffActivity_CreatedAt    ON dbo.Tbl_StaffActivity (CreatedAt DESC);
+CREATE NONCLUSTERED INDEX IX_Tbl_StaffActivity_Actor_Action ON dbo.Tbl_StaffActivity (ActorAdminId, Action, CreatedAt DESC);
 GO
 
 

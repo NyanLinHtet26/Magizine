@@ -5,6 +5,7 @@ using Magizine.Shared.JsonResources;
 using Magizine.Shared.Models;
 using Magizine.Shared.Models.Admin;
 using Magizine.Shared.Security;
+using MagizineAdmin.Api.Features.Activity;
 using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
@@ -32,6 +33,7 @@ public sealed class AuthService
     private readonly TimeProvider _timeProvider;
     private readonly IHttpContextAccessor _httpContextAccessor;
     private readonly ILogger<AuthService> _logger;
+    private readonly StaffActivityLogger? _activityLogger;
 
     public AuthService(
         MagizineDbContext db,
@@ -40,7 +42,8 @@ public sealed class AuthService
         IOptions<JwtOptions> jwtOptions,
         TimeProvider timeProvider,
         IHttpContextAccessor httpContextAccessor,
-        ILogger<AuthService> logger)
+        ILogger<AuthService> logger,
+        StaffActivityLogger? activityLogger = null)
     {
         _db = db;
         _passwordHasher = passwordHasher;
@@ -49,6 +52,7 @@ public sealed class AuthService
         _timeProvider = timeProvider;
         _httpContextAccessor = httpContextAccessor;
         _logger = logger;
+        _activityLogger = activityLogger;
     }
 
     private string? AuthorizedAdminId =>
@@ -112,6 +116,19 @@ public sealed class AuthService
                 IsGracePeriodHit = false,
                 Admin = MapToProfile(admin)
             };
+
+            if (_activityLogger is not null)
+            {
+                await _activityLogger.RecordAsync(
+                    admin.AdminId,
+                    admin.Username,
+                    admin.Role,
+                    EnumStaffActivityAction.Login,
+                    EnumRelatedEntityType.Admin.ToDbString(),
+                    admin.AdminId,
+                    $"{admin.Username} signed in.",
+                    ct);
+            }
 
             return CreateSuccess(new AuthTokenBundle(response, refreshToken.Token), "Signed in successfully.");
         }

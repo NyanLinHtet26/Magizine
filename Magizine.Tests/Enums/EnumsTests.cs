@@ -40,6 +40,16 @@ public sealed class EnumsTests
     }
 
     [Fact]
+    public void EnumStaffActivityAction_HasExpectedMembers()
+    {
+        Enum.GetNames<EnumStaffActivityAction>().Should().BeEquivalentTo(
+            "Login", "Publish", "Reject", "Submit", "OpenWriting", "DeclinePitch",
+            "PauseAuthor", "RestoreAuthor", "CreateStaff", "ChangeRole", "PauseStaff",
+            "CreateCategory", "UpdateCategory", "SetTrending", "ClearTrending");
+        Enum.GetValues<EnumStaffActivityAction>().Should().HaveCount(15);
+    }
+
+    [Fact]
     public void EnumNotificationType_HasExpectedMembers()
     {
         Enum.GetNames<EnumNotificationType>().Should().BeEquivalentTo("Article", "RequestArticle", "ContactMessage", "NewsletterSubscription", "Author", "System");
@@ -61,17 +71,18 @@ public sealed class EnumsTests
     }
 
     [Fact]
-    public void TotalEnumMemberCount_Is36()
+    public void TotalEnumMemberCount_Is51()
     {
         var total = Enum.GetNames<EnumArticleStatus>().Length
             + Enum.GetNames<EnumRequestArticleStatus>().Length
             + Enum.GetNames<EnumAdminRole>().Length
             + Enum.GetNames<EnumPublicRole>().Length
+            + Enum.GetNames<EnumStaffActivityAction>().Length
             + Enum.GetNames<EnumNotificationType>().Length
             + Enum.GetNames<EnumAdPlacement>().Length
             + Enum.GetNames<EnumRelatedEntityType>().Length;
 
-        total.Should().Be(36);
+        total.Should().Be(51);
     }
 
     [Fact]
@@ -81,6 +92,7 @@ public sealed class EnumsTests
             .Concat(Enum.GetNames<EnumRequestArticleStatus>())
             .Concat(Enum.GetNames<EnumAdminRole>())
             .Concat(Enum.GetNames<EnumPublicRole>())
+            .Concat(Enum.GetNames<EnumStaffActivityAction>())
             .Concat(Enum.GetNames<EnumNotificationType>())
             .Concat(Enum.GetNames<EnumAdPlacement>())
             .Concat(Enum.GetNames<EnumRelatedEntityType>());
@@ -180,6 +192,9 @@ public sealed class EnumsTests
 
         foreach (var name in Enum.GetNames<EnumPublicRole>())
             name.ToEnum<EnumPublicRole>().ToDbString().Should().Be(name);
+
+        foreach (var name in Enum.GetNames<EnumStaffActivityAction>())
+            name.ToEnum<EnumStaffActivityAction>().ToDbString().Should().Be(name);
 
         foreach (var name in Enum.GetNames<EnumNotificationType>())
             name.ToEnum<EnumNotificationType>().ToDbString().Should().Be(name);

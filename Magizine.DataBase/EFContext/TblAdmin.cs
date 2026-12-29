@@ -70,4 +70,6 @@ public partial class TblAdmin
     public virtual ICollection<TblRequestArticle> TblRequestArticleDeletedByAdmins { get; set; } = new List<TblRequestArticle>();
 
     public virtual ICollection<TblRequestArticle> TblRequestArticleReviewedByAdmins { get; set; } = new List<TblRequestArticle>();
+
+    public virtual ICollection<TblStaffActivity> TblStaffActivities { get; set; } = new List<TblStaffActivity>();
 }

@@ -43,6 +43,8 @@ public partial class TblArticle
 
     public string? DeletedByAdminId { get; set; }
 
+    public int ViewCount { get; set; }
+
     public virtual TblArticleCategory ArticleCategory { get; set; } = null!;
 
     public virtual TblAuthor Author { get; set; } = null!;

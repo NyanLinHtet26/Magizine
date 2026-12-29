@@ -12,6 +12,8 @@ using MagizinePublic.Api.Features.Auth;
 using MagizinePublic.Api.Features.AuthorArticle;
 using MagizinePublic.Api.Features.AuthorSubscription;
 using MagizinePublic.Api.Features.Bookmark;
+using MagizinePublic.Api.Features.Contact;
+using MagizinePublic.Api.Features.Newsletter;
 using MagizinePublic.Api.Features.RequestArticle;
 using MagizinePublic.Api.Security;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
@@ -368,6 +370,8 @@ public static class FeatureManager
         builder.Services.AddScoped<ArticleCategoryService>();
         builder.Services.AddScoped<ArticleService>();
         builder.Services.AddScoped<BookmarkService>();
+        builder.Services.AddScoped<ContactService>();
+        builder.Services.AddScoped<NewsletterService>();
         builder.Services.AddScoped<RequestArticleService>();
 
         return builder;

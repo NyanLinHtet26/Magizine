@@ -39,6 +39,8 @@ public partial class AppDbContext : DbContext
 
     public virtual DbSet<TblRequestArticle> TblRequestArticles { get; set; }
 
+    public virtual DbSet<TblStaffActivity> TblStaffActivities { get; set; }
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         modelBuilder.Entity<TblAboutAndAppDatum>(entity =>
@@ -614,6 +616,37 @@ public partial class AppDbContext : DbContext
             entity.HasOne(d => d.ReviewedByAdmin).WithMany(p => p.TblRequestArticleReviewedByAdmins)
                 .HasForeignKey(d => d.ReviewedByAdminId)
                 .HasConstraintName("FK_RequestArticle_ReviewedByAdmin");
+        });
+
+        modelBuilder.Entity<TblStaffActivity>(entity =>
+        {
+            entity.HasKey(e => e.ActivityId).HasName("PK__Tbl_Staf__45F4A7919AE370A5");
+
+            entity.ToTable("Tbl_StaffActivity");
+
+            entity.HasIndex(e => new { e.ActorAdminId, e.Action, e.CreatedAt }, "IX_Tbl_StaffActivity_Actor_Action").IsDescending(false, false, true);
+
+            entity.HasIndex(e => e.CreatedAt, "IX_Tbl_StaffActivity_CreatedAt").IsDescending();
+
+            entity.Property(e => e.ActivityId)
+                .HasMaxLength(26)
+                .IsUnicode(false);
+            entity.Property(e => e.Action).HasMaxLength(40);
+            entity.Property(e => e.ActorAdminId)
+                .HasMaxLength(26)
+                .IsUnicode(false);
+            entity.Property(e => e.ActorName).HasMaxLength(100);
+            entity.Property(e => e.ActorRole).HasMaxLength(30);
+            entity.Property(e => e.CreatedAt).HasDefaultValueSql("(sysdatetimeoffset())", "DF_StaffActivity_CreatedAt");
+            entity.Property(e => e.EntityId)
+                .HasMaxLength(26)
+                .IsUnicode(false);
+            entity.Property(e => e.EntityType).HasMaxLength(50);
+            entity.Property(e => e.Summary).HasMaxLength(500);
+
+            entity.HasOne(d => d.ActorAdmin).WithMany(p => p.TblStaffActivities)
+                .HasForeignKey(d => d.ActorAdminId)
+                .HasConstraintName("FK_StaffActivity_Admin");
         });
 
         OnModelCreatingPartial(modelBuilder);

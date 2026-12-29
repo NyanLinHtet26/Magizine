@@ -1,10 +1,12 @@
 using System.Text;
 using Magizine.DataBase;
 using Magizine.DataBase.Models;
+using Magizine.DataBase.Notifications;
 using Magizine.Shared.Enums;
 using Magizine.Shared.JsonResources;
 using Magizine.Shared.Models;
 using Magizine.Shared.Security;
+using Magizine.Shared.Services;
 using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
 
@@ -75,13 +77,15 @@ public sealed class RequestArticleService
             var authorId = await EnsureLettersDeskAsync(ct);
             var now = _timeProvider.GetUtcNow();
             var requestArticleId = Ulid.NewUlid().ToString();
-            var slug = await UniqueSlugAsync(Slugify(title), ct);
+            var slug = await UniqueSlugAsync(ArticleSlugHelper.EnsureNotReserved(Slugify(title)), ct);
+
+            var readerName = $"{reader.FirstName} {reader.LastName}".Trim();
 
             _db.TblRequestArticles.Add(new TblRequestArticle
             {
                 RequestArticleId = requestArticleId,
                 Title = title,
-                SubTitle = $"{reader.FirstName} {reader.LastName}".Trim(),
+                SubTitle = readerName,
                 Slug = slug,
                 Body = body,
                 ArticleCategoryId = categoryId,
@@ -92,6 +96,16 @@ public sealed class RequestArticleService
                 CreatedAt = now,
                 IsDeleted = false
             });
+
+            await NotificationWriter.StageForActiveStaffAsync(
+                _db,
+                _timeProvider,
+                "New pitch received",
+                $"{(string.IsNullOrWhiteSpace(readerName) ? "A reader" : readerName)} pitched \"{title}\".",
+                EnumNotificationType.RequestArticle,
+                EnumRelatedEntityType.RequestArticle,
+                requestArticleId,
+                ct);
 
             await _db.SaveChangesAsync(ct);
             return Result<string>.Success(requestArticleId);

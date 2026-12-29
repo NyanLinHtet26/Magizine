@@ -11,6 +11,7 @@ using MagizinePublic.Api.Features.ArticleCategory;
 using MagizinePublic.Api.Features.Auth;
 using MagizinePublic.Api.Features.Author;
 using MagizinePublic.Api.Features.AuthorArticle;
+using MagizinePublic.Api.Features.AuthorNotification;
 using MagizinePublic.Api.Features.AuthorSubscription;
 using MagizinePublic.Api.Features.Bookmark;
 using MagizinePublic.Api.Features.Contact;
@@ -291,6 +292,23 @@ public static class FeatureManager
                     });
             });
 
+            options.AddPolicy("article-view", httpContext =>
+            {
+                var limit = httpContext.RequestServices
+                    .GetRequiredService<IConfiguration>()
+                    .GetValue("RateLimiting:ArticleViewPermitLimit", 60);
+
+                return RateLimitPartition.GetFixedWindowLimiter(
+                    partitionKey: httpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+                    factory: _ => new FixedWindowRateLimiterOptions
+                    {
+                        PermitLimit = Math.Max(1, limit),
+                        Window = TimeSpan.FromMinutes(1),
+                        QueueLimit = 0,
+                        AutoReplenishment = true
+                    });
+            });
+
             options.OnRejected = async (context, cancellationToken) =>
             {
                 var retryAfterSeconds = 60;
@@ -360,6 +378,7 @@ public static class FeatureManager
 
     private static WebApplicationBuilder AddFeatureServices(this WebApplicationBuilder builder)
     {
+        builder.Services.AddMemoryCache();
         builder.Services.AddHttpContextAccessor();
         builder.Services.AddMagizineFileStorage(builder.Configuration);
         builder.Services.AddScoped<CurrentAuthor>();
@@ -368,6 +387,7 @@ public static class FeatureManager
         builder.Services.AddScoped<AuthService>();
         builder.Services.AddScoped<AuthorProfileService>();
         builder.Services.AddScoped<AuthorArticleService>();
+        builder.Services.AddScoped<AuthorNotificationService>();
         builder.Services.AddScoped<AuthorSubscriptionService>();
         builder.Services.AddScoped<ArticleCategoryService>();
         builder.Services.AddScoped<ArticleService>();

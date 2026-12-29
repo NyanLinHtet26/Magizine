@@ -1,5 +1,7 @@
 using Magizine.DataBase;
 using Magizine.DataBase.Models;
+using Magizine.DataBase.Notifications;
+using Magizine.Shared.Enums;
 using Magizine.Shared.JsonResources;
 using Magizine.Shared.Models;
 using Magizine.Shared.Models.Office;
@@ -32,17 +34,34 @@ public sealed class ContactService
             var now = _timeProvider.GetUtcNow();
             var id = Ulid.NewUlid().ToString();
 
+            var senderName = req.SenderName.Trim();
+            var subject = string.IsNullOrWhiteSpace(req.Subject) ? null : req.Subject.Trim();
+
             _db.TblContactMessages.Add(new TblContactMessage
             {
                 ContactMessageId = id,
-                SenderName = req.SenderName.Trim(),
+                SenderName = senderName,
                 SenderEmail = req.SenderEmail.Trim().ToLowerInvariant(),
-                Subject = string.IsNullOrWhiteSpace(req.Subject) ? null : req.Subject.Trim(),
+                Subject = subject,
                 MessageBody = req.MessageBody.Trim(),
                 IsRead = false,
                 CreatedAt = now,
                 IsDeleted = false
             });
+
+            var contactSummary = string.IsNullOrWhiteSpace(subject)
+                ? $"New contact message from {senderName}."
+                : $"{senderName}: {subject}";
+
+            await NotificationWriter.StageForActiveAdminsAsync(
+                _db,
+                _timeProvider,
+                "New contact message",
+                contactSummary,
+                EnumNotificationType.ContactMessage,
+                EnumRelatedEntityType.ContactMessage,
+                id,
+                ct);
 
             await _db.SaveChangesAsync(ct);
             return Result<string>.Success(id, "Your message has been sent to the editorial office.");

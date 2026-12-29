@@ -72,4 +72,8 @@ public partial class TblAdmin
     public virtual ICollection<TblRequestArticle> TblRequestArticleReviewedByAdmins { get; set; } = new List<TblRequestArticle>();
 
     public virtual ICollection<TblStaffActivity> TblStaffActivities { get; set; } = new List<TblStaffActivity>();
+
+    public virtual ICollection<TblTrendingOverride> TblTrendingOverrideRemovedByAdmins { get; set; } = new List<TblTrendingOverride>();
+
+    public virtual ICollection<TblTrendingOverride> TblTrendingOverrideSetByAdmins { get; set; } = new List<TblTrendingOverride>();
 }

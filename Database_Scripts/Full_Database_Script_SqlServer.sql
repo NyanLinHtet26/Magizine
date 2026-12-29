@@ -25,6 +25,8 @@ SET QUOTED_IDENTIFIER ON;
 SET ANSI_NULLS ON;
 GO
 
+IF OBJECT_ID('dbo.Tbl_TrendingOverride', 'U') IS NOT NULL DROP TABLE dbo.Tbl_TrendingOverride;
+IF OBJECT_ID('dbo.Tbl_ArticleViewDaily', 'U') IS NOT NULL DROP TABLE dbo.Tbl_ArticleViewDaily;
 IF OBJECT_ID('dbo.Tbl_StaffActivity', 'U') IS NOT NULL DROP TABLE dbo.Tbl_StaffActivity;
 IF OBJECT_ID('dbo.Tbl_ReaderAuthorSubscription', 'U') IS NOT NULL DROP TABLE dbo.Tbl_ReaderAuthorSubscription;
 IF OBJECT_ID('dbo.Tbl_ReaderBookmark', 'U') IS NOT NULL DROP TABLE dbo.Tbl_ReaderBookmark;
@@ -428,6 +430,45 @@ GO
 
 CREATE NONCLUSTERED INDEX IX_Tbl_StaffActivity_CreatedAt    ON dbo.Tbl_StaffActivity (CreatedAt DESC);
 CREATE NONCLUSTERED INDEX IX_Tbl_StaffActivity_Actor_Action ON dbo.Tbl_StaffActivity (ActorAdminId, Action, CreatedAt DESC);
+GO
+
+-- ----------------------------------------------------------------------------
+-- 15. Tbl_ArticleViewDaily (Per-Day View Counts for 7-Day Trending)
+-- ----------------------------------------------------------------------------
+CREATE TABLE dbo.Tbl_ArticleViewDaily (
+    ArticleId VARCHAR(26) NOT NULL
+        CONSTRAINT FK_ArticleViewDaily_Article REFERENCES dbo.Tbl_Article(ArticleId),
+    ViewDate  DATE        NOT NULL,
+    ViewCount INT         NOT NULL CONSTRAINT DF_ArticleViewDaily_ViewCount DEFAULT 0,
+    CONSTRAINT PK_Tbl_ArticleViewDaily PRIMARY KEY (ArticleId, ViewDate)
+);
+GO
+
+CREATE NONCLUSTERED INDEX IX_Tbl_ArticleViewDaily_ViewDate
+    ON dbo.Tbl_ArticleViewDaily (ViewDate)
+    INCLUDE (ArticleId, ViewCount);
+GO
+
+-- ----------------------------------------------------------------------------
+-- 16. Tbl_TrendingOverride (Audited Admin Trending Selection)
+-- ----------------------------------------------------------------------------
+CREATE TABLE dbo.Tbl_TrendingOverride (
+    TrendingOverrideId VARCHAR(26)    NOT NULL PRIMARY KEY,
+    ArticleId          VARCHAR(26)    NOT NULL
+        CONSTRAINT FK_TrendingOverride_Article REFERENCES dbo.Tbl_Article(ArticleId),
+    EndsAt             DATETIMEOFFSET NULL,
+    SetByAdminId       VARCHAR(26)    NOT NULL
+        CONSTRAINT FK_TrendingOverride_SetBy REFERENCES dbo.Tbl_Admin(AdminId),
+    CreatedAt          DATETIMEOFFSET NOT NULL CONSTRAINT DF_TrendingOverride_CreatedAt DEFAULT SYSDATETIMEOFFSET(),
+    RemovedAt          DATETIMEOFFSET NULL,
+    RemovedByAdminId   VARCHAR(26)    NULL
+        CONSTRAINT FK_TrendingOverride_RemovedBy REFERENCES dbo.Tbl_Admin(AdminId)
+);
+GO
+
+CREATE NONCLUSTERED INDEX IX_Tbl_TrendingOverride_Active
+    ON dbo.Tbl_TrendingOverride (CreatedAt DESC)
+    WHERE RemovedAt IS NULL;
 GO
 
 

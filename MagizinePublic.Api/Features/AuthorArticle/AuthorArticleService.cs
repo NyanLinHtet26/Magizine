@@ -1,5 +1,6 @@
 using Magizine.DataBase;
 using Magizine.DataBase.Models;
+using Magizine.DataBase.Notifications;
 using Magizine.Shared.Enums;
 using Magizine.Shared.JsonResources;
 using Magizine.Shared.Models;
@@ -172,7 +173,7 @@ public sealed class AuthorArticleService
                 newlySavedFiles.Add(coverPhotoUrl);
             }
 
-            var slug = Slugify(req.Title);
+            var slug = ArticleSlugHelper.EnsureNotReserved(Slugify(req.Title));
             var isSlugTaken = await _db.TblRequestArticles.AnyAsync(r => r.Slug == slug, ct);
             if (isSlugTaken)
             {
@@ -227,6 +228,19 @@ public sealed class AuthorArticleService
             if (photoEntities.Count > 0)
             {
                 _db.TblArticlePhotos.AddRange(photoEntities);
+            }
+
+            if (normalizedStatus == EnumRequestArticleStatus.Submitted.ToDbString())
+            {
+                await NotificationWriter.StageForActiveStaffAsync(
+                    _db,
+                    _timeProvider,
+                    "New story submitted",
+                    $"\"{requestArticle.Title}\" was submitted for editorial review.",
+                    EnumNotificationType.RequestArticle,
+                    EnumRelatedEntityType.RequestArticle,
+                    requestArticleId,
+                    ct);
             }
 
             await _db.SaveChangesAsync(ct);
@@ -406,12 +420,16 @@ public sealed class AuthorArticleService
             requestArticle.Body = sanitizedBody;
             requestArticle.ArticleCategoryId = req.ArticleCategoryId;
 
+            var transitionedToSubmitted = false;
+            var wasReturned = requestArticle.Status == EnumRequestArticleStatus.Rejected.ToDbString();
+
             if (targetStatus is not null)
             {
                 if (targetStatus == EnumRequestArticleStatus.Submitted.ToDbString() &&
                     requestArticle.Status != EnumRequestArticleStatus.Submitted.ToDbString())
                 {
                     requestArticle.SubmittedAt = now;
+                    transitionedToSubmitted = true;
                 }
                 else if (targetStatus == EnumRequestArticleStatus.Draft.ToDbString())
                 {
@@ -422,6 +440,19 @@ public sealed class AuthorArticleService
             }
 
             requestArticle.UpdatedAt = now;
+
+            if (transitionedToSubmitted)
+            {
+                await NotificationWriter.StageForActiveStaffAsync(
+                    _db,
+                    _timeProvider,
+                    wasReturned ? "Story resubmitted" : "New story submitted",
+                    $"\"{requestArticle.Title}\" was {(wasReturned ? "resubmitted" : "submitted")} for editorial review.",
+                    EnumNotificationType.RequestArticle,
+                    EnumRelatedEntityType.RequestArticle,
+                    requestArticle.RequestArticleId,
+                    ct);
+            }
 
             await _db.SaveChangesAsync(ct);
 
@@ -467,10 +498,26 @@ public sealed class AuthorArticleService
             }
 
             var now = _timeProvider.GetUtcNow();
+            var wasReturned = requestArticle.Status == EnumRequestArticleStatus.Rejected.ToDbString();
+            var alreadySubmitted = requestArticle.Status == EnumRequestArticleStatus.Submitted.ToDbString();
+
             requestArticle.Body = sanitizedBody;
             requestArticle.Status = EnumRequestArticleStatus.Submitted.ToDbString();
             requestArticle.SubmittedAt = now;
             requestArticle.UpdatedAt = now;
+
+            if (!alreadySubmitted)
+            {
+                await NotificationWriter.StageForActiveStaffAsync(
+                    _db,
+                    _timeProvider,
+                    wasReturned ? "Story resubmitted" : "New story submitted",
+                    $"\"{requestArticle.Title}\" was {(wasReturned ? "resubmitted" : "submitted")} for editorial review.",
+                    EnumNotificationType.RequestArticle,
+                    EnumRelatedEntityType.RequestArticle,
+                    requestArticle.RequestArticleId,
+                    ct);
+            }
 
             await _db.SaveChangesAsync(ct);
             return Result<string>.Success("Article successfully submitted for Admin review.");

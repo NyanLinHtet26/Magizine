@@ -26,9 +26,7 @@ public sealed class NotificationService
     }
 
     private IQueryable<Magizine.DataBase.Models.TblNotification> StaffNotificationsFor(string adminId) =>
-        _db.TblNotifications.Where(n =>
-            n.RecipientAdminId == adminId
-            || (n.RecipientAdminId == null && n.RecipientAuthorId == null));
+        _db.TblNotifications.Where(n => n.RecipientAdminId == adminId);
 
     public async Task<Result<PagedResult<StaffNotificationResModel>>> ListAsync(
         string adminId,

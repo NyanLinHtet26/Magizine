@@ -47,6 +47,14 @@ public class MagizineDbContext : AppDbContext
         modelBuilder.Entity<TblReaderAuthorSubscription>()
             .HasQueryFilter(e => !e.Author.IsDeleted && !e.Reader.IsDeleted);
 
+        // Tbl_ArticleViewDaily & Tbl_TrendingOverride have required navigations to soft-deletable
+        // entities; matching query filters eliminate EF Core warning 10622.
+        modelBuilder.Entity<TblArticleViewDaily>()
+            .HasQueryFilter(e => !e.Article.IsDeleted);
+
+        modelBuilder.Entity<TblTrendingOverride>()
+            .HasQueryFilter(e => !e.Article.IsDeleted && !e.SetByAdmin.IsDeleted);
+
         // A refresh or revocation may only update the session it originally read.
         modelBuilder.Entity<TblAdmin>().Property(e => e.RefreshTokenHash).IsConcurrencyToken();
         modelBuilder.Entity<TblReader>().Property(e => e.RefreshTokenHash).IsConcurrencyToken();

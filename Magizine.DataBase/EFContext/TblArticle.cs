@@ -55,7 +55,11 @@ public partial class TblArticle
 
     public virtual ICollection<TblArticlePhoto> TblArticlePhotos { get; set; } = new List<TblArticlePhoto>();
 
+    public virtual ICollection<TblArticleViewDaily> TblArticleViewDailies { get; set; } = new List<TblArticleViewDaily>();
+
     public virtual ICollection<TblReaderBookmark> TblReaderBookmarks { get; set; } = new List<TblReaderBookmark>();
 
     public virtual ICollection<TblRequestArticle> TblRequestArticles { get; set; } = new List<TblRequestArticle>();
+
+    public virtual ICollection<TblTrendingOverride> TblTrendingOverrides { get; set; } = new List<TblTrendingOverride>();
 }

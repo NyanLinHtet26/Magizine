@@ -2,6 +2,7 @@ using System.Net;
 using System.Text.RegularExpressions;
 using Magizine.DataBase;
 using Magizine.DataBase.Models;
+using Magizine.DataBase.Notifications;
 using Magizine.Shared.Enums;
 using Magizine.Shared.JsonResources;
 using Magizine.Shared.Models;
@@ -175,8 +176,8 @@ public sealed class RequestArticleService
                     ? await _db.Database.BeginTransactionAsync(ct)
                     : null;
 
-                // 1. Ensure slug is unique in Tbl_Article
-                var slug = request.Slug;
+                // 1. Ensure slug is not reserved and is unique in Tbl_Article
+                var slug = ArticleSlugHelper.EnsureNotReserved(request.Slug);
                 var isSlugTaken = await _db.TblArticles.AnyAsync(a => a.Slug == slug, ct);
                 if (isSlugTaken)
                 {
@@ -228,6 +229,16 @@ public sealed class RequestArticleService
                 request.ReviewedByAdminId = AuthorizedAdminId;
                 request.UpdatedAt = now;
 
+                NotificationWriter.StageForAuthor(
+                    _db,
+                    _timeProvider,
+                    request.AuthorId,
+                    "Story published",
+                    $"Your story \"{request.Title}\" has been published.",
+                    EnumNotificationType.Article,
+                    EnumRelatedEntityType.Article,
+                    newArticleId);
+
                 try
                 {
                     await _db.SaveChangesAsync(ct);
@@ -255,6 +266,20 @@ public sealed class RequestArticleService
                 request.ReviewedAt = now;
                 request.ReviewedByAdminId = AuthorizedAdminId;
                 request.UpdatedAt = now;
+
+                var returnMessage = string.IsNullOrWhiteSpace(request.AdminNotes)
+                    ? $"Your story \"{request.Title}\" was returned by the editorial desk for edits."
+                    : $"Your story \"{request.Title}\" was returned for edits: {request.AdminNotes}";
+
+                NotificationWriter.StageForAuthor(
+                    _db,
+                    _timeProvider,
+                    request.AuthorId,
+                    "Story returned for edits",
+                    returnMessage,
+                    EnumNotificationType.RequestArticle,
+                    EnumRelatedEntityType.RequestArticle,
+                    request.RequestArticleId);
 
                 await _db.SaveChangesAsync(ct);
             }
@@ -416,6 +441,16 @@ public sealed class RequestArticleService
                 pitch.ReviewedByAdminId = AuthorizedAdminId;
                 pitch.UpdatedAt = now;
             }
+
+            NotificationWriter.StageForAuthor(
+                _db,
+                _timeProvider,
+                author.AuthorId,
+                "Writing desk opened",
+                $"Your pitch \"{chosen.Title}\" has been commissioned as your first draft.",
+                EnumNotificationType.Author,
+                EnumRelatedEntityType.RequestArticle,
+                chosen.RequestArticleId);
 
             await _db.SaveChangesAsync(ct);
             return Result<string>.Success("Writing is open. The chosen pitch is their first draft.");

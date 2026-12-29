@@ -23,6 +23,8 @@ public partial class AppDbContext : DbContext
 
     public virtual DbSet<TblArticlePhoto> TblArticlePhotos { get; set; }
 
+    public virtual DbSet<TblArticleViewDaily> TblArticleViewDailies { get; set; }
+
     public virtual DbSet<TblAuthor> TblAuthors { get; set; }
 
     public virtual DbSet<TblContactMessage> TblContactMessages { get; set; }
@@ -40,6 +42,8 @@ public partial class AppDbContext : DbContext
     public virtual DbSet<TblRequestArticle> TblRequestArticles { get; set; }
 
     public virtual DbSet<TblStaffActivity> TblStaffActivities { get; set; }
+
+    public virtual DbSet<TblTrendingOverride> TblTrendingOverrides { get; set; }
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -270,6 +274,24 @@ public partial class AppDbContext : DbContext
             entity.HasOne(d => d.RequestArticle).WithMany(p => p.TblArticlePhotos)
                 .HasForeignKey(d => d.RequestArticleId)
                 .HasConstraintName("FK_ArticlePhoto_RequestArticle");
+        });
+
+        modelBuilder.Entity<TblArticleViewDaily>(entity =>
+        {
+            entity.HasKey(e => new { e.ArticleId, e.ViewDate });
+
+            entity.ToTable("Tbl_ArticleViewDaily");
+
+            entity.HasIndex(e => e.ViewDate, "IX_Tbl_ArticleViewDaily_ViewDate");
+
+            entity.Property(e => e.ArticleId)
+                .HasMaxLength(26)
+                .IsUnicode(false);
+
+            entity.HasOne(d => d.Article).WithMany(p => p.TblArticleViewDailies)
+                .HasForeignKey(d => d.ArticleId)
+                .OnDelete(DeleteBehavior.ClientSetNull)
+                .HasConstraintName("FK_ArticleViewDaily_Article");
         });
 
         modelBuilder.Entity<TblAuthor>(entity =>
@@ -647,6 +669,45 @@ public partial class AppDbContext : DbContext
             entity.HasOne(d => d.ActorAdmin).WithMany(p => p.TblStaffActivities)
                 .HasForeignKey(d => d.ActorAdminId)
                 .HasConstraintName("FK_StaffActivity_Admin");
+        });
+
+        modelBuilder.Entity<TblTrendingOverride>(entity =>
+        {
+            entity.HasKey(e => e.TrendingOverrideId).HasName("PK__Tbl_Tren__AF4DD8D167ED7F81");
+
+            entity.ToTable("Tbl_TrendingOverride");
+
+            entity.HasIndex(e => e.CreatedAt, "IX_Tbl_TrendingOverride_Active")
+                .IsDescending()
+                .HasFilter("([RemovedAt] IS NULL)");
+
+            entity.Property(e => e.TrendingOverrideId)
+                .HasMaxLength(26)
+                .IsUnicode(false);
+            entity.Property(e => e.ArticleId)
+                .HasMaxLength(26)
+                .IsUnicode(false);
+            entity.Property(e => e.CreatedAt).HasDefaultValueSql("(sysdatetimeoffset())", "DF_TrendingOverride_CreatedAt");
+            entity.Property(e => e.RemovedByAdminId)
+                .HasMaxLength(26)
+                .IsUnicode(false);
+            entity.Property(e => e.SetByAdminId)
+                .HasMaxLength(26)
+                .IsUnicode(false);
+
+            entity.HasOne(d => d.Article).WithMany(p => p.TblTrendingOverrides)
+                .HasForeignKey(d => d.ArticleId)
+                .OnDelete(DeleteBehavior.ClientSetNull)
+                .HasConstraintName("FK_TrendingOverride_Article");
+
+            entity.HasOne(d => d.RemovedByAdmin).WithMany(p => p.TblTrendingOverrideRemovedByAdmins)
+                .HasForeignKey(d => d.RemovedByAdminId)
+                .HasConstraintName("FK_TrendingOverride_RemovedBy");
+
+            entity.HasOne(d => d.SetByAdmin).WithMany(p => p.TblTrendingOverrideSetByAdmins)
+                .HasForeignKey(d => d.SetByAdminId)
+                .OnDelete(DeleteBehavior.ClientSetNull)
+                .HasConstraintName("FK_TrendingOverride_SetBy");
         });
 
         OnModelCreatingPartial(modelBuilder);

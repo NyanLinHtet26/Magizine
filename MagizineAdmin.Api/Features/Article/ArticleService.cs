@@ -159,7 +159,7 @@ public sealed class ArticleService
                 newlySavedFiles.Add(coverPhotoUrl);
             }
 
-            var slug = Slugify(req.Title);
+            var slug = ArticleSlugHelper.EnsureNotReserved(Slugify(req.Title));
             var isSlugTaken = await _db.TblArticles.AnyAsync(a => a.Slug == slug, ct);
             if (isSlugTaken)
             {

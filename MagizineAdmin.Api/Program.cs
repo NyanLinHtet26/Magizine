@@ -3,12 +3,17 @@ using System.Text.Json.Serialization;
 using Magizine.Shared.Enums;
 using Magizine.Shared.Exceptions;
 using Magizine.Shared.JsonResources;
+using Magizine.Shared.Services;
 using MagizineAdmin.Api;
 using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.AspNetCore.Mvc;
 using Scalar.AspNetCore;
 
 var builder = WebApplication.CreateBuilder(args);
+
+// Load shared stage configuration (Config/appsettings.json + magizine-setting-{stage}.json +
+// optional .local.json) with isolated AdminApi section flattening before user-secrets/env vars.
+builder.AddMagizineStageConfig(ConfigurationExtension.AdminApiSection);
 
 // Every service, the database, and JWT auth are registered from one place.
 builder.AddModularService();

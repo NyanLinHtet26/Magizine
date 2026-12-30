@@ -1,0 +1,55 @@
+{
+  "ConnectionStrings": {
+    "DefaultConnection": "Data Source=localhost;Initial Catalog=MagizineDB;Integrated Security=True;TrustServerCertificate=True;Encrypt=True;MultipleActiveResultSets=True;"
+  },
+  "AppUrls": {
+    "PublicBaseUrl": "http://localhost:3000",
+    "AdminBaseUrl": "http://localhost:3001"
+  },
+  "Email": {
+    "//": "Defaults to DevLog in local dev. Supply Email:Provider='Smtp', Email:FromEmail, Email:Username, and Email:Password via dotnet user-secrets, Config/magizine-setting-dev.local.json, or environment variables.",
+    "Provider": "DevLog",
+    "SmtpHost": "smtp.gmail.com",
+    "SmtpPort": 587,
+    "EnableSsl": true,
+    "FromName": "room252",
+    "TimeoutSeconds": 15
+  },
+  "FileStorage": {
+    "//": "Empty UploadPath resolves to <MagizineBackend>/SharedUploads so Public and Admin APIs share local uploads automatically.",
+    "UploadPath": "",
+    "RequestPath": "/uploads",
+    "MaxFileSizeBytes": 5242880,
+    "MaxGalleryPhotosPerRequest": 10
+  },
+  "PublicApi": {
+    "Cors": {
+      "AllowedOrigins": [
+        "https://localhost:3000",
+        "http://localhost:3000"
+      ]
+    },
+    "Jwt": {
+      "Issuer": "Magizine.Public",
+      "Audience": "Magizine.Public.Client",
+      "AccessTokenExpiryMinutes": 15,
+      "RefreshTokenExpiryDays": 7,
+      "RefreshTokenGracePeriodSeconds": 30
+    }
+  },
+  "AdminApi": {
+    "Cors": {
+      "AllowedOrigins": [
+        "https://localhost:3001",
+        "http://localhost:3001"
+      ]
+    },
+    "Jwt": {
+      "Issuer": "Magizine.Admin",
+      "Audience": "Magizine.Admin.Client",
+      "AccessTokenExpiryMinutes": 15,
+      "RefreshTokenExpiryDays": 7,
+      "RefreshTokenGracePeriodSeconds": 30
+    }
+  }
+}

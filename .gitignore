@@ -24,6 +24,9 @@ x86/
 !.env.example
 appsettings.Local.json
 appsettings.*.Local.json
+Config/*.local.json
+Config/*.secrets.json
+!Config/magizine-setting.local.example.json
 secrets.json
 
 ## User-specific / OS files

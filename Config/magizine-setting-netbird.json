@@ -1,0 +1,49 @@
+{
+  "AppUrls": {
+    "//": "Override with your NetBird VPN IP or IIS host URLs in git-ignored Config/magizine-setting-netbird.local.json or AppUrls__* environment variables.",
+    "PublicBaseUrl": "http://localhost:3000",
+    "AdminBaseUrl": "http://localhost:3001"
+  },
+  "Email": {
+    "//": "Real SMTP is required outside Development. Supply Email:FromEmail, Email:Username, and Email:Password in Config/magizine-setting-netbird.local.json or IIS environment variables.",
+    "Provider": "Smtp",
+    "SmtpHost": "smtp.gmail.com",
+    "SmtpPort": 587,
+    "EnableSsl": true,
+    "FromName": "room252",
+    "TimeoutSeconds": 15
+  },
+  "FileStorage": {
+    "//": "Shared IIS upload root outside both site directories so binary re-deploys never wipe uploaded media.",
+    "UploadPath": "C:\\MagizineData\\SharedUploads",
+    "RequestPath": "/uploads",
+    "MaxFileSizeBytes": 5242880,
+    "MaxGalleryPhotosPerRequest": 10
+  },
+  "PublicApi": {
+    "Cors": {
+      "//": "Empty by default for safety. Add exact NetBird frontend origin(s) in Config/magizine-setting-netbird.local.json (no wildcards).",
+      "AllowedOrigins": []
+    },
+    "Jwt": {
+      "Issuer": "Magizine.Public",
+      "Audience": "Magizine.Public.Client",
+      "AccessTokenExpiryMinutes": 15,
+      "RefreshTokenExpiryDays": 7,
+      "RefreshTokenGracePeriodSeconds": 30
+    }
+  },
+  "AdminApi": {
+    "Cors": {
+      "//": "Empty by default for safety. Add exact NetBird staff-desk origin(s) in Config/magizine-setting-netbird.local.json (no wildcards).",
+      "AllowedOrigins": []
+    },
+    "Jwt": {
+      "Issuer": "Magizine.Admin",
+      "Audience": "Magizine.Admin.Client",
+      "AccessTokenExpiryMinutes": 15,
+      "RefreshTokenExpiryDays": 7,
+      "RefreshTokenGracePeriodSeconds": 30
+    }
+  }
+}

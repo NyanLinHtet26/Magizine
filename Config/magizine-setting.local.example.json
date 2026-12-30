@@ -1,0 +1,39 @@
+{
+  "//": "Copy this file to git-ignored Config/magizine-setting-<stage>.local.json (e.g. magizine-setting-netbird.local.json or magizine-setting-prod.local.json) on the server. NEVER commit real secrets.",
+  "ConnectionStrings": {
+    "DefaultConnection": ""
+  },
+  "AppUrls": {
+    "PublicBaseUrl": "https://magazine.example.com",
+    "AdminBaseUrl": "https://admin.example.com"
+  },
+  "Email": {
+    "Provider": "Smtp",
+    "FromEmail": "",
+    "Username": "",
+    "Password": ""
+  },
+  "FileStorage": {
+    "UploadPath": "C:\\MagizineData\\SharedUploads"
+  },
+  "PublicApi": {
+    "Cors": {
+      "AllowedOrigins": [
+        "https://magazine.example.com"
+      ]
+    },
+    "Jwt": {
+      "Key": ""
+    }
+  },
+  "AdminApi": {
+    "Cors": {
+      "AllowedOrigins": [
+        "https://admin.example.com"
+      ]
+    },
+    "Jwt": {
+      "Key": ""
+    }
+  }
+}

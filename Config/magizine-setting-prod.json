@@ -1,0 +1,49 @@
+{
+  "AppUrls": {
+    "//": "Set production HTTPS frontend URLs in Config/magizine-setting-prod.local.json or AppUrls__* environment variables.",
+    "PublicBaseUrl": "",
+    "AdminBaseUrl": ""
+  },
+  "Email": {
+    "//": "Supply Email:FromEmail, Email:Username, and Email:Password in Config/magizine-setting-prod.local.json or environment variables.",
+    "Provider": "Smtp",
+    "SmtpHost": "smtp.gmail.com",
+    "SmtpPort": 587,
+    "EnableSsl": true,
+    "FromName": "room252",
+    "TimeoutSeconds": 15
+  },
+  "FileStorage": {
+    "//": "Shared physical upload root outside IIS/app publish directories.",
+    "UploadPath": "C:\\MagizineData\\SharedUploads",
+    "RequestPath": "/uploads",
+    "MaxFileSizeBytes": 5242880,
+    "MaxGalleryPhotosPerRequest": 10
+  },
+  "PublicApi": {
+    "Cors": {
+      "//": "Empty by default for safety. Set exact HTTPS public magazine origins in Config/magizine-setting-prod.local.json or Cors__AllowedOrigins__0.",
+      "AllowedOrigins": []
+    },
+    "Jwt": {
+      "Issuer": "Magizine.Public",
+      "Audience": "Magizine.Public.Client",
+      "AccessTokenExpiryMinutes": 15,
+      "RefreshTokenExpiryDays": 7,
+      "RefreshTokenGracePeriodSeconds": 30
+    }
+  },
+  "AdminApi": {
+    "Cors": {
+      "//": "Empty by default for safety. Set exact HTTPS staff-desk origins in Config/magizine-setting-prod.local.json or Cors__AllowedOrigins__0.",
+      "AllowedOrigins": []
+    },
+    "Jwt": {
+      "Issuer": "Magizine.Admin",
+      "Audience": "Magizine.Admin.Client",
+      "AccessTokenExpiryMinutes": 15,
+      "RefreshTokenExpiryDays": 7,
+      "RefreshTokenGracePeriodSeconds": 30
+    }
+  }
+}

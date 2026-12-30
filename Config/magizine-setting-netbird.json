@@ -4,6 +4,10 @@
     "PublicBaseUrl": "http://localhost:3000",
     "AdminBaseUrl": "http://localhost:3001"
   },
+  "AuthCookies": {
+    "//": "Allows HTTP refresh cookies inside the WireGuard-encrypted NetBird VPN tunnel without self-signed cert warnings. HTTPS requests still upgrade to Secure=true automatically.",
+    "RequireHttps": false
+  },
   "Email": {
     "//": "Real SMTP is required outside Development. Supply Email:FromEmail, Email:Username, and Email:Password in Config/magizine-setting-netbird.local.json or IIS environment variables.",
     "Provider": "Smtp",

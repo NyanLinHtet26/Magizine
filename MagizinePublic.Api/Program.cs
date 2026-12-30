@@ -3,10 +3,12 @@ using System.Text.Json.Serialization;
 using Magizine.Shared.Enums;
 using Magizine.Shared.Exceptions;
 using Magizine.Shared.JsonResources;
+using Magizine.Shared.Security;
 using Magizine.Shared.Services;
 using MagizinePublic.Api;
 using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.Extensions.Options;
 using Scalar.AspNetCore;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -96,7 +98,10 @@ app.UseExceptionHandler(_ => { });
 // carry the expected Access-Control-* headers for allowlisted origins.
 app.UseCors();
 
-app.UseHttpsRedirection();
+if (app.Services.GetRequiredService<IOptions<AuthCookieOptions>>().Value.RequireHttps)
+{
+    app.UseHttpsRedirection();
+}
 
 app.UseMagizineStaticFiles();
 

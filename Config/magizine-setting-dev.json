@@ -6,6 +6,10 @@
     "PublicBaseUrl": "http://localhost:3000",
     "AdminBaseUrl": "http://localhost:3001"
   },
+  "AuthCookies": {
+    "//": "Development allows local HTTP testing; HTTPS requests still emit Secure=true automatically.",
+    "RequireHttps": false
+  },
   "Email": {
     "//": "Defaults to DevLog in local dev. Supply Email:Provider='Smtp', Email:FromEmail, Email:Username, and Email:Password via dotnet user-secrets, Config/magizine-setting-dev.local.json, or environment variables.",
     "Provider": "DevLog",

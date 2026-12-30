@@ -8,6 +8,7 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
+using Microsoft.Extensions.Options;
 
 namespace MagizineAdmin.Api.Features.Auth;
 
@@ -18,11 +19,16 @@ public sealed class AuthController : ControllerBase
     private const string RefreshCookiePath = "/api/admin/auth";
     private readonly AuthService _authService;
     private readonly IWebHostEnvironment _environment;
+    private readonly AuthCookieOptions _cookieOptions;
 
-    public AuthController(AuthService authService, IWebHostEnvironment environment)
+    public AuthController(
+        AuthService authService,
+        IWebHostEnvironment environment,
+        IOptions<AuthCookieOptions>? cookieOptions = null)
     {
         _authService = authService;
         _environment = environment;
+        _cookieOptions = cookieOptions?.Value ?? new AuthCookieOptions();
     }
 
     [AllowAnonymous]
@@ -148,7 +154,7 @@ public sealed class AuthController : ControllerBase
         string? rawRefreshToken,
         DateTimeOffset refreshExpiresAt)
     {
-        var isSecure = !_environment.IsDevelopment() || Request.IsHttps;
+        var isSecure = _cookieOptions.ResolveSecureFlag(_environment.IsDevelopment(), Request.IsHttps);
 
         // Only write a new refresh cookie on initial Login or Standard Rotation.
         // On a 30s Grace Period Hit, rawRefreshToken is null so the browser's already-rotated cookie stays intact.
@@ -171,7 +177,7 @@ public sealed class AuthController : ControllerBase
 
     private void ClearAuthCookies()
     {
-        var isSecure = !_environment.IsDevelopment() || Request.IsHttps;
+        var isSecure = _cookieOptions.ResolveSecureFlag(_environment.IsDevelopment(), Request.IsHttps);
 
         Response.Cookies.Delete(
             MagizineClaims.AdminAccessTokenCookie,

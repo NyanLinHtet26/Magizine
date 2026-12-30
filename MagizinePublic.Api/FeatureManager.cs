@@ -343,6 +343,7 @@ public static class FeatureManager
 
     private static WebApplicationBuilder AddSecurityServices(this WebApplicationBuilder builder)
     {
+        builder.Services.Configure<AuthCookieOptions>(builder.Configuration.GetSection(AuthCookieOptions.SectionName));
         builder.Services.Configure<AppUrlOptions>(builder.Configuration.GetSection(AppUrlOptions.SectionName));
         builder.Services.AddMagizineEmailSender(builder.Configuration, builder.Environment, "MagizinePublic.Api");
         builder.Services.AddSingleton(TimeProvider.System);

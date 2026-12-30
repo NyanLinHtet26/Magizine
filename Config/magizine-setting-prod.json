@@ -4,6 +4,10 @@
     "PublicBaseUrl": "",
     "AdminBaseUrl": ""
   },
+  "AuthCookies": {
+    "//": "Fail-closed HTTPS-only auth cookies and HTTPS redirection in production.",
+    "RequireHttps": true
+  },
   "Email": {
     "//": "Supply Email:FromEmail, Email:Username, and Email:Password in Config/magizine-setting-prod.local.json or environment variables.",
     "Provider": "Smtp",

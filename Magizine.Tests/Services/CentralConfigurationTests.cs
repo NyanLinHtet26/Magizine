@@ -230,19 +230,20 @@ public sealed class CentralConfigurationTests : IDisposable
     }
 
     [Theory]
-    [InlineData("dev", ConfigurationExtension.PublicApiSection, "Magizine.Public", "Magizine.Public.Client", "DevLog", "")]
-    [InlineData("dev", ConfigurationExtension.AdminApiSection, "Magizine.Admin", "Magizine.Admin.Client", "DevLog", "")]
-    [InlineData("netbird", ConfigurationExtension.PublicApiSection, "Magizine.Public", "Magizine.Public.Client", "Smtp", @"C:\MagizineData\SharedUploads")]
-    [InlineData("netbird", ConfigurationExtension.AdminApiSection, "Magizine.Admin", "Magizine.Admin.Client", "Smtp", @"C:\MagizineData\SharedUploads")]
-    [InlineData("prod", ConfigurationExtension.PublicApiSection, "Magizine.Public", "Magizine.Public.Client", "Smtp", @"C:\MagizineData\SharedUploads")]
-    [InlineData("prod", ConfigurationExtension.AdminApiSection, "Magizine.Admin", "Magizine.Admin.Client", "Smtp", @"C:\MagizineData\SharedUploads")]
+    [InlineData("dev", ConfigurationExtension.PublicApiSection, "Magizine.Public", "Magizine.Public.Client", "DevLog", "", false)]
+    [InlineData("dev", ConfigurationExtension.AdminApiSection, "Magizine.Admin", "Magizine.Admin.Client", "DevLog", "", false)]
+    [InlineData("netbird", ConfigurationExtension.PublicApiSection, "Magizine.Public", "Magizine.Public.Client", "Smtp", @"C:\MagizineData\SharedUploads", false)]
+    [InlineData("netbird", ConfigurationExtension.AdminApiSection, "Magizine.Admin", "Magizine.Admin.Client", "Smtp", @"C:\MagizineData\SharedUploads", false)]
+    [InlineData("prod", ConfigurationExtension.PublicApiSection, "Magizine.Public", "Magizine.Public.Client", "Smtp", @"C:\MagizineData\SharedUploads", true)]
+    [InlineData("prod", ConfigurationExtension.AdminApiSection, "Magizine.Admin", "Magizine.Admin.Client", "Smtp", @"C:\MagizineData\SharedUploads", true)]
     public void RepositoryConfigFolder_LoadsAllStagesSafelyWithZeroCommittedSecrets(
         string stage,
         string apiSection,
         string expectedIssuer,
         string expectedAudience,
         string expectedEmailProvider,
-        string expectedUploadPath)
+        string expectedUploadPath,
+        bool expectedRequireHttps)
     {
         var repoConfigDir = ConfigurationExtension.FindConfigFolderPath(AppContext.BaseDirectory);
 
@@ -262,6 +263,10 @@ public sealed class CentralConfigurationTests : IDisposable
         config["Email:Provider"].Should().Be(expectedEmailProvider);
         config["FileStorage:UploadPath"].Should().Be(expectedUploadPath);
 
+        var authCookies = config.GetSection(AuthCookieOptions.SectionName).Get<AuthCookieOptions>()
+            ?? new AuthCookieOptions();
+        authCookies.RequireHttps.Should().Be(expectedRequireHttps);
+
         // Tracked stage files must never ship hardcoded signing keys or SMTP passwords.
         // (Only assert when no untracked local override exists in the workspace Config/ folder.)
         if (!File.Exists(ConfigurationExtension.GetLocalStageFilePath(repoConfigDir, stage)))
@@ -272,6 +277,25 @@ public sealed class CentralConfigurationTests : IDisposable
 
         var cors = config.GetSection(CorsOptions.SectionName).Get<CorsOptions>() ?? new CorsOptions();
         cors.Invoking(c => c.Validate(apiSection)).Should().NotThrow();
+    }
+
+    [Theory]
+    [InlineData(true, false, true, false)]
+    [InlineData(true, true, true, true)]
+    [InlineData(false, false, true, true)]
+    [InlineData(false, false, false, false)]
+    [InlineData(false, true, false, true)]
+    public void AuthCookieOptions_ResolveSecureFlag_EnforcesFailClosedProductionAndAllowsNetBirdHttp(
+        bool isDevelopment,
+        bool isHttps,
+        bool requireHttps,
+        bool expectedSecure)
+    {
+        var defaults = new AuthCookieOptions();
+        defaults.RequireHttps.Should().BeTrue();
+
+        var options = new AuthCookieOptions { RequireHttps = requireHttps };
+        options.ResolveSecureFlag(isDevelopment, isHttps).Should().Be(expectedSecure);
     }
 
     private string CreateTempConfigDir(string stage)

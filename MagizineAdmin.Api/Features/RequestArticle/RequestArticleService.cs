@@ -62,7 +62,7 @@ public sealed class RequestArticleService
         _emailSender = emailSender;
     }
 
-    public async Task<Result<PagedResult<RequestArticleResModel>>> GetRequestArticleList(RequestArticleListReqModel req, CancellationToken ct = default)
+    public async Task<Result<PagedResult<RequestArticleSummaryResModel>>> GetRequestArticleList(RequestArticleListReqModel req, CancellationToken ct = default)
     {
         try
         {
@@ -71,8 +71,8 @@ public sealed class RequestArticleService
             // Drafts and pitch lifecycle states are excluded from the Admin editorial manuscript review queue.
             if (!string.IsNullOrWhiteSpace(req.Status) && HiddenFromAdminReviewQueue.Contains(req.Status.Trim()))
             {
-                return Result<PagedResult<RequestArticleResModel>>.Success(
-                    PagedResult<RequestArticleResModel>.Create([], 0, pageReq));
+                return Result<PagedResult<RequestArticleSummaryResModel>>.Success(
+                    PagedResult<RequestArticleSummaryResModel>.Create([], 0, pageReq));
             }
 
             var parameters = new
@@ -86,17 +86,17 @@ public sealed class RequestArticleService
                 p_page_size = pageReq.PageSize
             };
 
-            var paged = await _dapperService.GetPagedListAsync<RequestArticleResModel>(
+            var (totalCount, items) = await _dapperService.GetMultipleListAsync<long, RequestArticleSummaryResModel>(
                 "fn_get_request_article_list",
-                parameters,
-                "RequestArticleId",
-                pageReq);
+                parameters);
 
-            return Result<PagedResult<RequestArticleResModel>>.Success(paged);
+            var paged = PagedResult<RequestArticleSummaryResModel>.Create(items, totalCount, pageReq);
+
+            return Result<PagedResult<RequestArticleSummaryResModel>>.Success(paged);
         }
         catch (Exception ex)
         {
-            return Result<PagedResult<RequestArticleResModel>>.Error(ex, JsonResource.Fail, e => _logger.LogError(e, "Error retrieving request article list via Dapper"));
+            return Result<PagedResult<RequestArticleSummaryResModel>>.Error(ex, JsonResource.Fail, e => _logger.LogError(e, "Error retrieving request article list via Dapper"));
         }
     }
 
@@ -158,7 +158,15 @@ public sealed class RequestArticleService
                 return Result<RequestArticleResModel>.Error(JsonResource.Validation, $"Only articles in 'Submitted' status can be reviewed (current status: '{request.Status}').");
             }
 
-            if (req.ExpectedUpdatedAt.HasValue && request.UpdatedAt != req.ExpectedUpdatedAt.Value)
+            var expectedVersion = req.ReviewVersion?.Trim();
+            if (string.IsNullOrWhiteSpace(expectedVersion))
+            {
+                return Result<RequestArticleResModel>.Error(
+                    JsonResource.Validation,
+                    "ReviewVersion is required. Reload the story before deciding.");
+            }
+
+            if (!string.Equals(request.ReviewVersion, expectedVersion, StringComparison.Ordinal))
             {
                 return Result<RequestArticleResModel>.Error(
                     JsonResource.Conflict,
@@ -166,15 +174,20 @@ public sealed class RequestArticleService
             }
 
             var now = _timeProvider.GetUtcNow();
+            var nextReviewVersion = Ulid.NewUlid().ToString();
             var isAdmin = string.Equals(AuthorizedAdminRole, MagizineClaims.AdminRole, StringComparison.OrdinalIgnoreCase);
             var isFeatured = isAdmin && req.IsFeatured;
             var isSpotlight = isAdmin && req.IsSpotlight;
 
+            // Pin the expected concurrency token so the SQL UPDATE executes WHERE ReviewVersion = @expectedVersion atomically.
+            _db.Entry(request).Property(r => r.ReviewVersion).OriginalValue = expectedVersion;
+
+            var useTransaction = _db.Database.IsRelational()
+                && !string.Equals(_db.Database.ProviderName, "Microsoft.EntityFrameworkCore.InMemory", StringComparison.Ordinal);
+
             if (normalizedDecision == EnumRequestArticleStatus.Approved.ToDbString())
             {
                 var sanitizedBody = _htmlSanitizer.Sanitize(request.Body);
-                var useTransaction = _db.Database.IsRelational()
-                    && !string.Equals(_db.Database.ProviderName, "Microsoft.EntityFrameworkCore.InMemory", StringComparison.Ordinal);
                 await using var transaction = useTransaction
                     ? await _db.Database.BeginTransactionAsync(ct)
                     : null;
@@ -230,6 +243,7 @@ public sealed class RequestArticleService
                 request.AdminNotes = req.AdminNotes?.Trim();
                 request.ReviewedAt = now;
                 request.ReviewedByAdminId = AuthorizedAdminId;
+                request.ReviewVersion = nextReviewVersion;
                 request.UpdatedAt = now;
 
                 NotificationWriter.StageForAuthor(
@@ -250,6 +264,16 @@ public sealed class RequestArticleService
                         await transaction.CommitAsync(ct);
                     }
                 }
+                catch (DbUpdateConcurrencyException)
+                {
+                    if (transaction is not null)
+                    {
+                        await transaction.RollbackAsync(ct);
+                    }
+                    return Result<RequestArticleResModel>.Error(
+                        JsonResource.Conflict,
+                        "This story changed while you were reading it. Open it again before deciding.");
+                }
                 catch (DbUpdateException)
                 {
                     if (transaction is not null)
@@ -263,12 +287,26 @@ public sealed class RequestArticleService
             }
             else
             {
+                await using var transaction = useTransaction
+                    ? await _db.Database.BeginTransactionAsync(ct)
+                    : null;
+
                 // Rejected
                 request.Status = EnumRequestArticleStatus.Rejected.ToDbString();
                 request.AdminNotes = req.AdminNotes?.Trim();
                 request.ReviewedAt = now;
                 request.ReviewedByAdminId = AuthorizedAdminId;
+                request.ReviewVersion = nextReviewVersion;
                 request.UpdatedAt = now;
+
+                _db.TblRequestArticleWorkflowEvents.Add(new TblRequestArticleWorkflowEvent
+                {
+                    WorkflowEventId = Ulid.NewUlid().ToString(),
+                    RequestArticleId = request.RequestArticleId,
+                    EventType = EnumRequestArticleStatus.Rejected.ToDbString(),
+                    ActorId = AuthorizedAdminId,
+                    OccurredAt = now
+                });
 
                 var returnMessage = string.IsNullOrWhiteSpace(request.AdminNotes)
                     ? $"Your story \"{request.Title}\" was returned by the editorial desk for edits."
@@ -284,7 +322,24 @@ public sealed class RequestArticleService
                     EnumRelatedEntityType.RequestArticle,
                     request.RequestArticleId);
 
-                await _db.SaveChangesAsync(ct);
+                try
+                {
+                    await _db.SaveChangesAsync(ct);
+                    if (transaction is not null)
+                    {
+                        await transaction.CommitAsync(ct);
+                    }
+                }
+                catch (DbUpdateConcurrencyException)
+                {
+                    if (transaction is not null)
+                    {
+                        await transaction.RollbackAsync(ct);
+                    }
+                    return Result<RequestArticleResModel>.Error(
+                        JsonResource.Conflict,
+                        "This story changed while you were reading it. Open it again before deciding.");
+                }
             }
 
             return await GetRequestArticleById(new RequestArticleDetailReqModel { RequestArticleId = request.RequestArticleId }, ct);
@@ -295,19 +350,75 @@ public sealed class RequestArticleService
         }
     }
 
-    public async Task<Result<List<WritingAccountResModel>>> ListWritingAccountsAsync(CancellationToken ct = default)
+    public async Task<Result<PagedResult<WritingAccountResModel>>> ListWritingAccountsAsync(
+        WritingPitchesReqModel? req = null,
+        CancellationToken ct = default)
     {
         try
         {
+            var pageReq = PageRequest.Create(req?.Page ?? PageRequest.DefaultPage, req?.PageSize ?? 20);
             var pitchedStatus = EnumRequestArticleStatus.Pitched.ToDbString();
+
+            var readerSummaries = await _db.TblRequestArticles
+                .AsNoTracking()
+                .Where(pitch => pitch.ReaderId != null)
+                .GroupBy(pitch => pitch.ReaderId!)
+                .Select(g => new
+                {
+                    ReaderId = g.Key,
+                    LatestPitchAt = g.Max(p => p.CreatedAt)
+                })
+                .ToListAsync(ct);
+
+            var activeReaderIds = readerSummaries.Count == 0
+                ? new HashSet<string>(StringComparer.Ordinal)
+                : (await _db.TblReaders
+                    .AsNoTracking()
+                    .Where(r => readerSummaries.Select(s => s.ReaderId).Contains(r.ReaderId))
+                    .Select(r => r.ReaderId)
+                    .ToListAsync(ct))
+                    .ToHashSet(StringComparer.Ordinal);
+
+            var orderedSummaries = readerSummaries
+                .Where(s => activeReaderIds.Contains(s.ReaderId))
+                .OrderByDescending(s => s.LatestPitchAt)
+                .ThenBy(s => s.ReaderId, StringComparer.Ordinal)
+                .ToList();
+
+            var totalCount = orderedSummaries.Count;
+            var pageReaderIds = orderedSummaries
+                .Skip(pageReq.Offset)
+                .Take(pageReq.PageSize)
+                .Select(s => s.ReaderId)
+                .ToList();
+
+            if (pageReaderIds.Count == 0)
+            {
+                return Result<PagedResult<WritingAccountResModel>>.Success(
+                    PagedResult<WritingAccountResModel>.Create([], totalCount, pageReq));
+            }
+
+            var readers = await _db.TblReaders
+                .AsNoTracking()
+                .Where(reader => pageReaderIds.Contains(reader.ReaderId))
+                .ToDictionaryAsync(r => r.ReaderId, StringComparer.Ordinal, ct);
+
+            var openReaderIds = (await _db.TblAuthors
+                .AsNoTracking()
+                .Where(author => author.ReaderId != null && pageReaderIds.Contains(author.ReaderId) &&
+                                 author.IsApproved && author.IsActive)
+                .Select(author => author.ReaderId!)
+                .ToListAsync(ct))
+                .ToHashSet(StringComparer.Ordinal);
 
             var pitches = await _db.TblRequestArticles
                 .AsNoTracking()
-                .Where(pitch => pitch.ReaderId != null)
+                .Where(pitch => pitch.ReaderId != null && pageReaderIds.Contains(pitch.ReaderId))
                 .OrderByDescending(pitch => pitch.CreatedAt)
+                .ThenByDescending(pitch => pitch.RequestArticleId)
                 .Select(pitch => new
                 {
-                    pitch.ReaderId,
+                    ReaderId = pitch.ReaderId!,
                     pitch.RequestArticleId,
                     pitch.Title,
                     pitch.Body,
@@ -317,28 +428,31 @@ public sealed class RequestArticleService
                 })
                 .ToListAsync(ct);
 
-            var readerIds = pitches.Select(pitch => pitch.ReaderId!).Distinct().ToList();
-            var readers = await _db.TblReaders
-                .AsNoTracking()
-                .Where(reader => readerIds.Contains(reader.ReaderId))
-                .ToListAsync(ct);
-            var openReaderIds = await _db.TblAuthors
-                .AsNoTracking()
-                .Where(author => author.ReaderId != null && readerIds.Contains(author.ReaderId) &&
-                                 author.IsApproved && author.IsActive)
-                .Select(author => author.ReaderId!)
-                .ToListAsync(ct);
-            var open = openReaderIds.ToHashSet(StringComparer.Ordinal);
+            var pitchesByReader = pitches
+                .GroupBy(p => p.ReaderId, StringComparer.Ordinal)
+                .ToDictionary(g => g.Key, g => g.ToList(), StringComparer.Ordinal);
 
-            var accounts = readers
-                .Select(reader => new WritingAccountResModel
+            var items = new List<WritingAccountResModel>(pageReaderIds.Count);
+            foreach (var readerId in pageReaderIds)
+            {
+                if (!readers.TryGetValue(readerId, out var reader))
+                {
+                    continue;
+                }
+
+                var readerPitches = pitchesByReader.GetValueOrDefault(readerId, []);
+                var pendingCount = readerPitches.Count(p =>
+                    string.Equals(p.Status, pitchedStatus, StringComparison.OrdinalIgnoreCase));
+
+                items.Add(new WritingAccountResModel
                 {
                     ReaderId = reader.ReaderId,
                     ReaderName = $"{reader.FirstName} {reader.LastName}".Trim(),
                     Email = reader.Email,
-                    WritingOpen = reader.IsActive && open.Contains(reader.ReaderId),
-                    Pitches = pitches
-                        .Where(pitch => pitch.ReaderId == reader.ReaderId)
+                    IsEmailVerified = reader.EmailVerifiedAt.HasValue,
+                    WritingOpen = reader.IsActive && openReaderIds.Contains(reader.ReaderId),
+                    PendingPitchCount = pendingCount,
+                    Pitches = readerPitches
                         .Select(pitch => new WritingPitchResModel
                         {
                             RequestArticleId = pitch.RequestArticleId,
@@ -352,15 +466,15 @@ public sealed class RequestArticleService
                             CreatedAt = pitch.CreatedAt
                         })
                         .ToList()
-                })
-                .OrderByDescending(account => account.Pitches.Max(pitch => pitch.CreatedAt))
-                .ToList();
+                });
+            }
 
-            return Result<List<WritingAccountResModel>>.Success(accounts);
+            return Result<PagedResult<WritingAccountResModel>>.Success(
+                PagedResult<WritingAccountResModel>.Create(items, totalCount, pageReq));
         }
         catch (Exception ex)
         {
-            return Result<List<WritingAccountResModel>>.Error(
+            return Result<PagedResult<WritingAccountResModel>>.Error(
                 ex,
                 JsonResource.Fail,
                 e => _logger.LogError(e, "Error listing writing requests"));
@@ -379,6 +493,12 @@ public sealed class RequestArticleService
                 return Result<string>.Error(JsonResource.Validation, "Choose open writing or decline.");
             }
 
+            var requestedPitchId = req.RequestArticleId?.Trim();
+            if (string.IsNullOrWhiteSpace(requestedPitchId))
+            {
+                return Result<string>.Error(JsonResource.Validation, "Choose one of this account's pitches.");
+            }
+
             var reader = await _db.TblReaders
                 .FirstOrDefaultAsync(item => item.ReaderId == req.ReaderId && item.IsActive, ct);
             if (reader is null)
@@ -386,38 +506,55 @@ public sealed class RequestArticleService
                 return Result<string>.Error(JsonResource.Validation, "That magazine account could not be found.");
             }
 
-            var waiting = await _db.TblRequestArticles
-                .Where(pitch =>
-                    pitch.ReaderId == reader.ReaderId &&
-                    pitch.Status == EnumRequestArticleStatus.Pitched.ToDbString())
-                .ToListAsync(ct);
-
-            if (waiting.Count == 0)
-            {
-                return Result<string>.Error(JsonResource.Validation, "This account has no pitch waiting.");
-            }
-
+            var pitchedStatus = EnumRequestArticleStatus.Pitched.ToDbString();
             var now = _timeProvider.GetUtcNow();
+
             if (decline)
             {
-                foreach (var pitch in waiting)
+                var targetPitch = await _db.TblRequestArticles
+                    .FirstOrDefaultAsync(
+                        pitch => pitch.RequestArticleId == requestedPitchId && pitch.ReaderId == reader.ReaderId,
+                        ct);
+
+                if (targetPitch is null)
                 {
-                    pitch.Status = EnumRequestArticleStatus.Declined.ToDbString();
-                    pitch.AdminNotes = "The desk declined this request to write.";
-                    pitch.ReviewedAt = now;
-                    pitch.ReviewedByAdminId = AuthorizedAdminId;
-                    pitch.UpdatedAt = now;
+                    return Result<string>.Error(JsonResource.Validation, "Choose one of this account's pitches.");
                 }
 
-                await _db.SaveChangesAsync(ct);
+                if (!string.Equals(targetPitch.Status, pitchedStatus, StringComparison.Ordinal))
+                {
+                    return Result<string>.Error(
+                        JsonResource.Conflict,
+                        "This pitch is no longer pending. Refresh the pitches list.");
+                }
+
+                var originalVersion = targetPitch.ReviewVersion;
+                _db.Entry(targetPitch).Property(p => p.ReviewVersion).OriginalValue = originalVersion;
+
+                targetPitch.Status = EnumRequestArticleStatus.Declined.ToDbString();
+                targetPitch.AdminNotes = "The desk declined this request to write.";
+                targetPitch.ReviewedAt = now;
+                targetPitch.ReviewedByAdminId = AuthorizedAdminId;
+                targetPitch.ReviewVersion = Ulid.NewUlid().ToString();
+                targetPitch.UpdatedAt = now;
+
+                try
+                {
+                    await _db.SaveChangesAsync(ct);
+                }
+                catch (DbUpdateConcurrencyException)
+                {
+                    return Result<string>.Error(
+                        JsonResource.Conflict,
+                        "This pitch is no longer pending. Refresh the pitches list.");
+                }
 
                 if (_emailSender is not null && !string.IsNullOrWhiteSpace(reader.Email))
                 {
                     try
                     {
-                        var pitchTitles = waiting.Select(p => p.Title).ToList();
                         await _emailSender.SendAsync(
-                            EditorialEmailTemplateBuilder.BuildPitchDeclined(reader.Email, pitchTitles),
+                            EditorialEmailTemplateBuilder.BuildPitchDeclined(reader.Email, [targetPitch.Title]),
                             ct);
                     }
                     catch (Exception emailEx)
@@ -429,6 +566,17 @@ public sealed class RequestArticleService
                 return Result<string>.Success("The request to write was declined.");
             }
 
+            var waiting = await _db.TblRequestArticles
+                .Where(pitch => pitch.ReaderId == reader.ReaderId && pitch.Status == pitchedStatus)
+                .ToListAsync(ct);
+
+            if (waiting.Count == 0)
+            {
+                return Result<string>.Error(
+                    JsonResource.Conflict,
+                    "This pitch is no longer pending. Refresh the pitches list.");
+            }
+
             if (!reader.EmailVerifiedAt.HasValue)
             {
                 return Result<string>.Error(
@@ -436,10 +584,15 @@ public sealed class RequestArticleService
                     "This reader must verify their email address before writing can be opened.");
             }
 
-            var chosen = waiting.FirstOrDefault(pitch => pitch.RequestArticleId == req.RequestArticleId);
+            var chosen = waiting.FirstOrDefault(pitch => pitch.RequestArticleId == requestedPitchId);
             if (chosen is null)
             {
-                return Result<string>.Error(JsonResource.Validation, "Choose one of this account's pitches.");
+                var belongsToReader = await _db.TblRequestArticles
+                    .AsNoTracking()
+                    .AnyAsync(p => p.RequestArticleId == requestedPitchId && p.ReaderId == reader.ReaderId, ct);
+                return belongsToReader
+                    ? Result<string>.Error(JsonResource.Conflict, "This pitch is no longer pending. Refresh the pitches list.")
+                    : Result<string>.Error(JsonResource.Validation, "Choose one of this account's pitches.");
             }
 
             var (author, errorCode, errorMessage) = await EnsureWritingAuthorAsync(reader, now, ct);
@@ -452,6 +605,7 @@ public sealed class RequestArticleService
             chosen.Status = EnumRequestArticleStatus.Draft.ToDbString();
             chosen.SubTitle = null;
             chosen.Body = PlainPitch(chosen.Body);
+            chosen.ReviewVersion = Ulid.NewUlid().ToString();
             chosen.UpdatedAt = now;
 
             foreach (var pitch in waiting)
@@ -465,6 +619,7 @@ public sealed class RequestArticleService
                 pitch.AdminNotes = "Kept with this account. Another pitch was commissioned.";
                 pitch.ReviewedAt = now;
                 pitch.ReviewedByAdminId = AuthorizedAdminId;
+                pitch.ReviewVersion = Ulid.NewUlid().ToString();
                 pitch.UpdatedAt = now;
             }
 

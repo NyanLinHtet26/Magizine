@@ -270,13 +270,6 @@ public sealed class BookmarkService
 
             var query = _db.TblReaderBookmarks
                 .AsNoTracking()
-                .AsSplitQuery()
-                .Include(b => b.Article)
-                    .ThenInclude(a => a.ArticleCategory)
-                .Include(b => b.Article)
-                    .ThenInclude(a => a.Author)
-                .Include(b => b.Article)
-                    .ThenInclude(a => a.TblArticlePhotos)
                 .Where(b => b.ReaderId == readerId && b.Article.Status == "Published");
 
             if (!string.IsNullOrWhiteSpace(req.ArticleCategoryId))
@@ -294,13 +287,39 @@ public sealed class BookmarkService
 
             var totalCount = await query.CountAsync(ct);
 
-            var bookmarks = await query
+            var rows = await query
                 .OrderByDescending(b => b.CreatedAt)
+                .ThenByDescending(b => b.ReaderBookmarkId)
                 .Skip(pageReq.Offset)
                 .Take(pageReq.PageSize)
+                .Select(b => new
+                {
+                    b.ReaderBookmarkId,
+                    b.ArticleId,
+                    BookmarkedAt = b.CreatedAt,
+                    b.Article.Title,
+                    b.Article.SubTitle,
+                    b.Article.Slug,
+                    b.Article.PhotoUrl,
+                    b.Article.PhotoCaption,
+                    b.Article.PhotoCredit,
+                    b.Article.ArticleCategoryId,
+                    CategoryName = b.Article.ArticleCategory.Name,
+                    b.Article.AuthorId,
+                    AuthorFirstName = b.Article.Author.FirstName,
+                    AuthorLastName = b.Article.Author.LastName,
+                    AuthorSlug = b.Article.Author.Slug,
+                    b.Article.Status,
+                    b.Article.PublishedAt,
+                    b.Article.ReadMinutes,
+                    b.Article.IsFeatured,
+                    b.Article.IsSpotlight,
+                    b.Article.CreatedAt,
+                    b.Article.UpdatedAt
+                })
                 .ToListAsync(ct);
 
-            var articleIds = bookmarks.Select(b => b.ArticleId).ToList();
+            var articleIds = rows.Select(b => b.ArticleId).ToList();
 
             var counts = articleIds.Count == 0
                 ? new Dictionary<string, int>()
@@ -311,49 +330,34 @@ public sealed class BookmarkService
                     .Select(g => new { ArticleId = g.Key, Count = g.Count() })
                     .ToDictionaryAsync(x => x.ArticleId, x => x.Count, ct);
 
-            var items = bookmarks.Select(b => new BookmarkedArticleResModel
+            var items = rows.Select(b => new BookmarkedArticleResModel
             {
                 ReaderBookmarkId = b.ReaderBookmarkId,
                 ArticleId = b.ArticleId,
-                BookmarkedAt = b.CreatedAt,
-                Article = new ArticleResModel
+                BookmarkedAt = b.BookmarkedAt,
+                Article = new ArticleCardResModel
                 {
-                    ArticleId = b.Article.ArticleId,
-                    Title = b.Article.Title,
-                    SubTitle = b.Article.SubTitle,
-                    Slug = b.Article.Slug,
-                    Body = null,
-                    PhotoUrl = b.Article.PhotoUrl,
-                    PhotoCaption = b.Article.PhotoCaption,
-                    PhotoCredit = b.Article.PhotoCredit,
-                    ArticleCategoryId = b.Article.ArticleCategoryId,
-                    CategoryName = b.Article.ArticleCategory?.Name ?? string.Empty,
-                    AuthorId = b.Article.AuthorId,
-                    AuthorName = $"{b.Article.Author?.FirstName} {b.Article.Author?.LastName}".Trim(),
-                    AuthorSlug = b.Article.Author?.Slug ?? string.Empty,
-                    Status = b.Article.Status,
-                    PublishedAt = b.Article.PublishedAt,
-                    ReadMinutes = b.Article.ReadMinutes,
-                    IsFeatured = b.Article.IsFeatured,
-                    IsSpotlight = b.Article.IsSpotlight,
-                    CreatedAt = b.Article.CreatedAt,
-                    UpdatedAt = b.Article.UpdatedAt,
+                    ArticleId = b.ArticleId,
+                    Title = b.Title,
+                    SubTitle = b.SubTitle,
+                    Slug = b.Slug,
+                    PhotoUrl = b.PhotoUrl,
+                    PhotoCaption = b.PhotoCaption,
+                    PhotoCredit = b.PhotoCredit,
+                    ArticleCategoryId = b.ArticleCategoryId,
+                    CategoryName = b.CategoryName ?? string.Empty,
+                    AuthorId = b.AuthorId,
+                    AuthorName = $"{b.AuthorFirstName} {b.AuthorLastName}".Trim(),
+                    AuthorSlug = b.AuthorSlug ?? string.Empty,
+                    Status = b.Status,
+                    PublishedAt = b.PublishedAt,
+                    ReadMinutes = b.ReadMinutes,
+                    IsFeatured = b.IsFeatured,
+                    IsSpotlight = b.IsSpotlight,
+                    CreatedAt = b.CreatedAt,
+                    UpdatedAt = b.UpdatedAt,
                     IsBookmarked = true,
-                    BookmarkCount = counts.GetValueOrDefault(b.ArticleId, 1),
-                    Photos = b.Article.TblArticlePhotos
-                        .OrderBy(p => p.SortOrder)
-                        .Select(p => new ArticlePhotoResModel
-                        {
-                            ArticlePhotoId = p.ArticlePhotoId,
-                            ArticleId = p.ArticleId,
-                            RequestArticleId = p.RequestArticleId,
-                            PhotoUrl = p.PhotoUrl,
-                            Caption = p.Caption,
-                            Credit = p.Credit,
-                            SortOrder = p.SortOrder,
-                            CreatedAt = p.CreatedAt
-                        })
-                        .ToList()
+                    BookmarkCount = counts.GetValueOrDefault(b.ArticleId, 1)
                 }
             }).ToList();
 

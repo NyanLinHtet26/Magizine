@@ -93,6 +93,7 @@ public sealed class RequestArticleService
                 ReaderId = reader.ReaderId,
                 Status = EnumRequestArticleStatus.Pitched.ToDbString(),
                 SubmittedAt = now,
+                ReviewVersion = Ulid.NewUlid().ToString(),
                 CreatedAt = now,
                 IsDeleted = false
             });

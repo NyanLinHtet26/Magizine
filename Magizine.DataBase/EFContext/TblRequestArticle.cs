@@ -49,6 +49,8 @@ public partial class TblRequestArticle
 
     public string? ReaderId { get; set; }
 
+    public string ReviewVersion { get; set; } = null!;
+
     public virtual TblArticleCategory ArticleCategory { get; set; } = null!;
 
     public virtual TblAuthor Author { get; set; } = null!;
@@ -62,4 +64,6 @@ public partial class TblRequestArticle
     public virtual TblAdmin? ReviewedByAdmin { get; set; }
 
     public virtual ICollection<TblArticlePhoto> TblArticlePhotos { get; set; } = new List<TblArticlePhoto>();
+
+    public virtual ICollection<TblRequestArticleWorkflowEvent> TblRequestArticleWorkflowEvents { get; set; } = new List<TblRequestArticleWorkflowEvent>();
 }

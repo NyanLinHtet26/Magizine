@@ -134,9 +134,9 @@ public sealed class ArticleService
                 return Result<ArticleResModel>.Error(JsonResource.Validation, $"Maximum {MaxGalleryPhotosPerRequest} gallery photos are allowed per article.");
             }
 
-            if (req.CoverPhoto is null && !IsSafeCoverPhotoUrl(req.PhotoUrl))
+            if (req.CoverPhoto is null && !IsTrustedCoverPhotoUrl(req.PhotoUrl))
             {
-                return Result<ArticleResModel>.Error(JsonResource.Validation, "Cover photo URL must be an upload path or http(s) URL.");
+                return Result<ArticleResModel>.Error(JsonResource.Validation, "Cover photo must be an uploaded media path (/uploads/...).");
             }
 
             var hasCover = req.CoverPhoto is not null || !string.IsNullOrWhiteSpace(req.PhotoUrl);
@@ -271,9 +271,9 @@ public sealed class ArticleService
                 if (!isAuthorValid) return Result<ArticleResModel>.Error(JsonResource.Validation, "Selected Author does not exist.");
             }
 
-            if (req.CoverPhoto is null && !req.RemoveCover && !IsSafeCoverPhotoUrl(req.PhotoUrl))
+            if (req.CoverPhoto is null && !req.RemoveCover && !IsTrustedCoverPhotoUrl(req.PhotoUrl, article.PhotoUrl))
             {
-                return Result<ArticleResModel>.Error(JsonResource.Validation, "Cover photo URL must be an upload path or http(s) URL.");
+                return Result<ArticleResModel>.Error(JsonResource.Validation, "Cover photo must be an uploaded media path (/uploads/...).");
             }
 
             var existingPhotos = await _db.TblArticlePhotos
@@ -520,7 +520,7 @@ public sealed class ArticleService
         }
     }
 
-    private static bool IsSafeCoverPhotoUrl(string? url)
+    private static bool IsTrustedCoverPhotoUrl(string? url, string? existingUrl = null)
     {
         if (string.IsNullOrWhiteSpace(url))
         {
@@ -528,13 +528,16 @@ public sealed class ArticleService
         }
 
         var trimmed = url.Trim();
-        if (trimmed.StartsWith("/uploads/", StringComparison.OrdinalIgnoreCase) && !trimmed.Contains("..", StringComparison.Ordinal))
+        if (!string.IsNullOrWhiteSpace(existingUrl)
+            && string.Equals(trimmed, existingUrl.Trim(), StringComparison.OrdinalIgnoreCase))
         {
             return true;
         }
 
-        return Uri.TryCreate(trimmed, UriKind.Absolute, out var uri)
-            && (uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps);
+        return trimmed.StartsWith("/uploads/", StringComparison.OrdinalIgnoreCase)
+            && !trimmed.Contains("..", StringComparison.Ordinal)
+            && !trimmed.Contains('\\', StringComparison.Ordinal)
+            && !trimmed.Contains("://", StringComparison.Ordinal);
     }
 
     private static bool IsUniqueViolation(DbUpdateException ex)

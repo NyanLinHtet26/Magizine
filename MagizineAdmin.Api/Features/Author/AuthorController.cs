@@ -52,6 +52,13 @@ public sealed class AuthorController : ControllerBase
         return Ok(result);
     }
 
+    [HttpPost("ReaderCandidates")]
+    public async Task<IActionResult> ReaderCandidates([FromBody] ReaderCandidateListReqModel reqModel, CancellationToken ct)
+    {
+        var result = await _authorService.ListReaderCandidatesAsync(reqModel, ct);
+        return Ok(result);
+    }
+
     [HttpPost("LinkReader")]
     public async Task<IActionResult> LinkReader([FromBody] LinkAuthorReaderReqModel reqModel, CancellationToken ct)
     {

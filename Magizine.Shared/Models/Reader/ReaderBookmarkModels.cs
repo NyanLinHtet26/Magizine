@@ -45,5 +45,5 @@ public sealed class BookmarkedArticleResModel
     public string ReaderBookmarkId { get; set; } = null!;
     public string ArticleId { get; set; } = null!;
     public DateTimeOffset BookmarkedAt { get; set; }
-    public ArticleResModel Article { get; set; } = null!;
+    public ArticleCardResModel Article { get; set; } = null!;
 }

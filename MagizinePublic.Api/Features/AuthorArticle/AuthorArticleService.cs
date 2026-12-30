@@ -40,7 +40,7 @@ public sealed class AuthorArticleService
         _timeProvider = timeProvider ?? TimeProvider.System;
     }
 
-    public async Task<Result<PagedResult<RequestArticleResModel>>> GetMyArticlesAsync(
+    public async Task<Result<PagedResult<RequestArticleSummaryResModel>>> GetMyArticlesAsync(
         string authorId,
         RequestArticleListReqModel req,
         CancellationToken ct = default)
@@ -60,17 +60,17 @@ public sealed class AuthorArticleService
                 p_page_size = pageReq.PageSize
             };
 
-            var paged = await _dapperService.GetPagedListAsync<RequestArticleResModel>(
+            var (totalCount, items) = await _dapperService.GetMultipleListAsync<long, RequestArticleSummaryResModel>(
                 "fn_get_request_article_list",
-                parameters,
-                "RequestArticleId",
-                pageReq);
+                parameters);
 
-            return Result<PagedResult<RequestArticleResModel>>.Success(paged);
+            var paged = PagedResult<RequestArticleSummaryResModel>.Create(items, totalCount, pageReq);
+
+            return Result<PagedResult<RequestArticleSummaryResModel>>.Success(paged);
         }
         catch (Exception ex)
         {
-            return Result<PagedResult<RequestArticleResModel>>.Error(
+            return Result<PagedResult<RequestArticleSummaryResModel>>.Error(
                 ex,
                 JsonResource.Fail,
                 e => _logger.LogError(e, "Error retrieving author articles via Dapper"));
@@ -140,9 +140,9 @@ public sealed class AuthorArticleService
                 return Result<RequestArticleResModel>.Error(JsonResource.Validation, "Selected Category does not exist.");
             }
 
-            if (req.CoverPhoto is null && !IsSafeCoverPhotoUrl(req.PhotoUrl))
+            if (req.CoverPhoto is null && !IsTrustedCoverPhotoUrl(req.PhotoUrl))
             {
-                return Result<RequestArticleResModel>.Error(JsonResource.Validation, "Cover photo URL must be an upload path or http(s) URL.");
+                return Result<RequestArticleResModel>.Error(JsonResource.Validation, "Cover photo must be an uploaded media path (/uploads/...).");
             }
 
             var validGalleryItems = req.GalleryItems?
@@ -197,6 +197,7 @@ public sealed class AuthorArticleService
                 AuthorId = authorId,
                 Status = normalizedStatus,
                 SubmittedAt = normalizedStatus == EnumRequestArticleStatus.Submitted.ToDbString() ? now : null,
+                ReviewVersion = Ulid.NewUlid().ToString(),
                 CreatedAt = now
             };
 
@@ -232,6 +233,15 @@ public sealed class AuthorArticleService
 
             if (normalizedStatus == EnumRequestArticleStatus.Submitted.ToDbString())
             {
+                _db.TblRequestArticleWorkflowEvents.Add(new TblRequestArticleWorkflowEvent
+                {
+                    WorkflowEventId = Ulid.NewUlid().ToString(),
+                    RequestArticleId = requestArticleId,
+                    EventType = EnumRequestArticleStatus.Submitted.ToDbString(),
+                    ActorId = authorId,
+                    OccurredAt = now
+                });
+
                 await NotificationWriter.StageForActiveStaffAsync(
                     _db,
                     _timeProvider,
@@ -317,9 +327,9 @@ public sealed class AuthorArticleService
                 }
             }
 
-            if (req.CoverPhoto is null && !req.RemoveCover && !IsSafeCoverPhotoUrl(req.PhotoUrl))
+            if (req.CoverPhoto is null && !req.RemoveCover && !IsTrustedCoverPhotoUrl(req.PhotoUrl, requestArticle.PhotoUrl))
             {
-                return Result<RequestArticleResModel>.Error(JsonResource.Validation, "Cover photo URL must be an upload path or http(s) URL.");
+                return Result<RequestArticleResModel>.Error(JsonResource.Validation, "Cover photo must be an uploaded media path (/uploads/...).");
             }
 
             var existingPhotos = await _db.TblArticlePhotos
@@ -439,10 +449,20 @@ public sealed class AuthorArticleService
                 requestArticle.Status = targetStatus;
             }
 
+            requestArticle.ReviewVersion = Ulid.NewUlid().ToString();
             requestArticle.UpdatedAt = now;
 
             if (transitionedToSubmitted)
             {
+                _db.TblRequestArticleWorkflowEvents.Add(new TblRequestArticleWorkflowEvent
+                {
+                    WorkflowEventId = Ulid.NewUlid().ToString(),
+                    RequestArticleId = requestArticle.RequestArticleId,
+                    EventType = EnumRequestArticleStatus.Submitted.ToDbString(),
+                    ActorId = authorId,
+                    OccurredAt = now
+                });
+
                 await NotificationWriter.StageForActiveStaffAsync(
                     _db,
                     _timeProvider,
@@ -508,6 +528,16 @@ public sealed class AuthorArticleService
 
             if (!alreadySubmitted)
             {
+                requestArticle.ReviewVersion = Ulid.NewUlid().ToString();
+                _db.TblRequestArticleWorkflowEvents.Add(new TblRequestArticleWorkflowEvent
+                {
+                    WorkflowEventId = Ulid.NewUlid().ToString(),
+                    RequestArticleId = requestArticle.RequestArticleId,
+                    EventType = EnumRequestArticleStatus.Submitted.ToDbString(),
+                    ActorId = authorId,
+                    OccurredAt = now
+                });
+
                 await NotificationWriter.StageForActiveStaffAsync(
                     _db,
                     _timeProvider,
@@ -579,7 +609,7 @@ public sealed class AuthorArticleService
         }
     }
 
-    private static bool IsSafeCoverPhotoUrl(string? url)
+    private static bool IsTrustedCoverPhotoUrl(string? url, string? existingUrl = null)
     {
         if (string.IsNullOrWhiteSpace(url))
         {
@@ -587,13 +617,16 @@ public sealed class AuthorArticleService
         }
 
         var trimmed = url.Trim();
-        if (trimmed.StartsWith("/uploads/", StringComparison.OrdinalIgnoreCase) && !trimmed.Contains("..", StringComparison.Ordinal))
+        if (!string.IsNullOrWhiteSpace(existingUrl)
+            && string.Equals(trimmed, existingUrl.Trim(), StringComparison.OrdinalIgnoreCase))
         {
             return true;
         }
 
-        return Uri.TryCreate(trimmed, UriKind.Absolute, out var uri)
-            && (uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps);
+        return trimmed.StartsWith("/uploads/", StringComparison.OrdinalIgnoreCase)
+            && !trimmed.Contains("..", StringComparison.Ordinal)
+            && !trimmed.Contains('\\', StringComparison.Ordinal)
+            && !trimmed.Contains("://", StringComparison.Ordinal);
     }
 
     private static string? NormalizeAuthorInputStatus(string? status)

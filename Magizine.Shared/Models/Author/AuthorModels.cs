@@ -6,6 +6,8 @@ namespace Magizine.Shared.Models.Author;
 public sealed class AuthorResModel
 {
     public string AuthorId { get; set; } = null!;
+    public string? ReaderId { get; set; }
+    public bool WritingOpen { get; set; }
     public string FirstName { get; set; } = null!;
     public string LastName { get; set; } = null!;
     public string Email { get; set; } = null!;
@@ -44,10 +46,6 @@ public sealed class CreateAuthorReqModel
     [EmailAddress]
     [StringLength(100)]
     public string Email { get; set; } = null!;
-
-    [Required]
-    [StringLength(72, MinimumLength = 6)]
-    public string Password { get; set; } = null!;
 
     [StringLength(100)]
     public string? Title { get; set; }
@@ -138,4 +136,23 @@ public sealed class AuthorListReqModel
     public string? SearchKeyword { get; set; } // To search by Name or Email
     public bool? IsApproved { get; set; } // Optional filter
     public bool? IsActive { get; set; } // Optional filter
+}
+
+public sealed class ReaderCandidateListReqModel
+{
+    public int Page { get; set; } = PageRequest.DefaultPage;
+    public int PageSize { get; set; } = PageRequest.DefaultPageSize;
+
+    [Required]
+    [StringLength(100)]
+    public string SearchKeyword { get; set; } = null!;
+}
+
+public sealed class ReaderCandidateResModel
+{
+    public string ReaderId { get; set; } = null!;
+    public string FullName { get; set; } = null!;
+    public string Email { get; set; } = null!;
+    public bool IsEmailVerified { get; set; }
+    public string? LinkedAuthorId { get; set; }
 }

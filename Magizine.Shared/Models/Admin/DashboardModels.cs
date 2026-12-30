@@ -40,6 +40,7 @@ public sealed class DashboardSummaryResModel
     public int WaitingReviewCount { get; set; }
     public int ReturnedCount { get; set; }
     public int OpenPitchCount { get; set; }
+    public string? WorkflowHistoryFrom { get; set; }
     public List<int> Years { get; set; } = [];
     public List<DashboardMonthCount> Months { get; set; } = [];
     public List<DashboardCategoryCount> Categories { get; set; } = [];

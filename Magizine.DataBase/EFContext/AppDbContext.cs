@@ -43,6 +43,8 @@ public partial class AppDbContext : DbContext
 
     public virtual DbSet<TblRequestArticle> TblRequestArticles { get; set; }
 
+    public virtual DbSet<TblRequestArticleWorkflowEvent> TblRequestArticleWorkflowEvents { get; set; }
+
     public virtual DbSet<TblStaffActivity> TblStaffActivities { get; set; }
 
     public virtual DbSet<TblTrendingOverride> TblTrendingOverrides { get; set; }
@@ -637,6 +639,10 @@ public partial class AppDbContext : DbContext
             entity.Property(e => e.ReaderId)
                 .HasMaxLength(26)
                 .IsUnicode(false);
+            entity.Property(e => e.ReviewVersion)
+                .HasMaxLength(26)
+                .IsUnicode(false)
+                .HasDefaultValue("", "DF_RequestArticle_ReviewVersion");
             entity.Property(e => e.ReviewedByAdminId)
                 .HasMaxLength(26)
                 .IsUnicode(false);
@@ -672,6 +678,34 @@ public partial class AppDbContext : DbContext
             entity.HasOne(d => d.ReviewedByAdmin).WithMany(p => p.TblRequestArticleReviewedByAdmins)
                 .HasForeignKey(d => d.ReviewedByAdminId)
                 .HasConstraintName("FK_RequestArticle_ReviewedByAdmin");
+        });
+
+        modelBuilder.Entity<TblRequestArticleWorkflowEvent>(entity =>
+        {
+            entity.HasKey(e => e.WorkflowEventId).HasName("PK__Tbl_Requ__8D2DE8490EE96D6F");
+
+            entity.ToTable("Tbl_RequestArticleWorkflowEvent");
+
+            entity.HasIndex(e => new { e.OccurredAt, e.EventType }, "IX_Tbl_RequestArticleWorkflowEvent_OccurredAt_EventType");
+
+            entity.HasIndex(e => e.RequestArticleId, "IX_Tbl_RequestArticleWorkflowEvent_RequestArticleId");
+
+            entity.Property(e => e.WorkflowEventId)
+                .HasMaxLength(26)
+                .IsUnicode(false);
+            entity.Property(e => e.ActorId)
+                .HasMaxLength(26)
+                .IsUnicode(false);
+            entity.Property(e => e.EventType).HasMaxLength(20);
+            entity.Property(e => e.OccurredAt).HasDefaultValueSql("(sysdatetimeoffset())", "DF_RequestArticleWorkflowEvent_OccurredAt");
+            entity.Property(e => e.RequestArticleId)
+                .HasMaxLength(26)
+                .IsUnicode(false);
+
+            entity.HasOne(d => d.RequestArticle).WithMany(p => p.TblRequestArticleWorkflowEvents)
+                .HasForeignKey(d => d.RequestArticleId)
+                .OnDelete(DeleteBehavior.ClientSetNull)
+                .HasConstraintName("FK_RequestArticleWorkflowEvent_RequestArticle");
         });
 
         modelBuilder.Entity<TblStaffActivity>(entity =>

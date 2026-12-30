@@ -5,6 +5,31 @@ using Microsoft.AspNetCore.Http;
 
 namespace Magizine.Shared.Models.RequestArticle;
 
+public sealed class RequestArticleSummaryResModel
+{
+    public string RequestArticleId { get; set; } = null!;
+    public string Title { get; set; } = null!;
+    public string? SubTitle { get; set; }
+    public string Slug { get; set; } = null!;
+    public string? PhotoUrl { get; set; }
+
+    public string ArticleCategoryId { get; set; } = null!;
+    public string CategoryName { get; set; } = null!;
+
+    public string AuthorId { get; set; } = null!;
+    public string AuthorName { get; set; } = null!;
+
+    public string Status { get; set; } = null!;
+    public DateTimeOffset? SubmittedAt { get; set; }
+    public DateTimeOffset? ReviewedAt { get; set; }
+    public string? ReviewedByAdminId { get; set; }
+    public string? AdminNotes { get; set; }
+    public string? PublishedArticleId { get; set; }
+
+    public DateTimeOffset CreatedAt { get; set; }
+    public DateTimeOffset? UpdatedAt { get; set; }
+}
+
 public sealed class RequestArticleResModel
 {
     public string RequestArticleId { get; set; } = null!;
@@ -31,6 +56,9 @@ public sealed class RequestArticleResModel
 
     public DateTimeOffset CreatedAt { get; set; }
     public DateTimeOffset? UpdatedAt { get; set; }
+
+    /// <summary>Opaque server-issued version token compared atomically on editorial review decisions.</summary>
+    public string ReviewVersion { get; set; } = string.Empty;
 
     /// <summary>
     /// Ordered gallery photos associated with this article request (from dbo.Tbl_ArticlePhoto).
@@ -147,8 +175,10 @@ public sealed class ReviewRequestArticleReqModel
     /// <summary>When approved by an Admin, controls whether the published Tbl_Article is marked Spotlight.</summary>
     public bool IsSpotlight { get; set; }
 
-    /// <summary>Optional optimistic concurrency timestamp from the review detail view.</summary>
-    public DateTimeOffset? ExpectedUpdatedAt { get; set; }
+    /// <summary>Required opaque version token from requestarticle/Detail to prevent stale editorial decisions.</summary>
+    [Required]
+    [StringLength(26)]
+    public string ReviewVersion { get; set; } = null!;
 }
 
 public sealed class RequestArticleListReqModel

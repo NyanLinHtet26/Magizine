@@ -55,9 +55,38 @@ public class MagizineDbContext : AppDbContext
         modelBuilder.Entity<TblTrendingOverride>()
             .HasQueryFilter(e => !e.Article.IsDeleted && !e.SetByAdmin.IsDeleted);
 
+        modelBuilder.Entity<TblRequestArticleWorkflowEvent>()
+            .HasQueryFilter(e => !e.RequestArticle.IsDeleted);
+
         // A refresh or revocation may only update the session it originally read.
         modelBuilder.Entity<TblAdmin>().Property(e => e.RefreshTokenHash).IsConcurrencyToken();
         modelBuilder.Entity<TblReader>().Property(e => e.RefreshTokenHash).IsConcurrencyToken();
         modelBuilder.Entity<TblAuthor>().Property(e => e.RefreshTokenHash).IsConcurrencyToken();
+        modelBuilder.Entity<TblRequestArticle>().Property(e => e.ReviewVersion).IsConcurrencyToken();
+    }
+
+    public override int SaveChanges(bool acceptAllChangesOnSuccess)
+    {
+        EnsureReviewVersions();
+        return base.SaveChanges(acceptAllChangesOnSuccess);
+    }
+
+    public override Task<int> SaveChangesAsync(
+        bool acceptAllChangesOnSuccess,
+        CancellationToken cancellationToken = default)
+    {
+        EnsureReviewVersions();
+        return base.SaveChangesAsync(acceptAllChangesOnSuccess, cancellationToken);
+    }
+
+    private void EnsureReviewVersions()
+    {
+        foreach (var entry in ChangeTracker.Entries<TblRequestArticle>())
+        {
+            if (entry.State == EntityState.Added && string.IsNullOrWhiteSpace(entry.Entity.ReviewVersion))
+            {
+                entry.Entity.ReviewVersion = Ulid.NewUlid().ToString();
+            }
+        }
     }
 }

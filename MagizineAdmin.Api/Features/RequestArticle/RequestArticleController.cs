@@ -1,6 +1,8 @@
+using Magizine.Shared.JsonResources;
 using Magizine.Shared.Models.RequestArticle;
 using Magizine.Shared.Security;
 using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 
 namespace MagizineAdmin.Api.Features.RequestArticle;
@@ -35,13 +37,18 @@ public sealed class RequestArticleController : ControllerBase
     public async Task<IActionResult> ReviewRequest([FromBody] ReviewRequestArticleReqModel reqModel, CancellationToken ct)
     {
         var result = await _requestArticleService.ReviewRequestArticle(reqModel, ct);
+        if (result.IsError && result.RespCode == JsonResource.Conflict)
+        {
+            return StatusCode(StatusCodes.Status409Conflict, result);
+        }
+
         return Ok(result);
     }
 
     [HttpPost("Pitches")]
-    public async Task<IActionResult> Pitches(CancellationToken ct)
+    public async Task<IActionResult> Pitches([FromBody] WritingPitchesReqModel? reqModel, CancellationToken ct)
     {
-        var result = await _requestArticleService.ListWritingAccountsAsync(ct);
+        var result = await _requestArticleService.ListWritingAccountsAsync(reqModel ?? new WritingPitchesReqModel(), ct);
         return Ok(result);
     }
 
@@ -49,6 +56,11 @@ public sealed class RequestArticleController : ControllerBase
     public async Task<IActionResult> OpenWriting([FromBody] OpenWritingReqModel reqModel, CancellationToken ct)
     {
         var result = await _requestArticleService.ResolveWritingAsync(reqModel, ct);
+        if (result.IsError && result.RespCode == JsonResource.Conflict)
+        {
+            return StatusCode(StatusCodes.Status409Conflict, result);
+        }
+
         return Ok(result);
     }
 }

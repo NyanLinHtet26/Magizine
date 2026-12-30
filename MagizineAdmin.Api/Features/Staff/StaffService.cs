@@ -245,6 +245,11 @@ public sealed class StaffService
 
             var previousRole = target.Role;
             target.Role = newRole;
+            target.ActiveSessionId = null;
+            target.RefreshTokenHash = null;
+            target.RefreshTokenExpiresAt = null;
+            target.PreviousRefreshTokenHash = null;
+            target.PreviousRefreshTokenExpiresAt = null;
             target.UpdatedAt = _timeProvider.GetUtcNow();
             await _db.SaveChangesAsync(ct);
 

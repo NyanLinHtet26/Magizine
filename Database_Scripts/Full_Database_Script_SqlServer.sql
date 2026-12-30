@@ -25,6 +25,7 @@ SET QUOTED_IDENTIFIER ON;
 SET ANSI_NULLS ON;
 GO
 
+IF OBJECT_ID('dbo.Tbl_RequestArticleWorkflowEvent', 'U') IS NOT NULL DROP TABLE dbo.Tbl_RequestArticleWorkflowEvent;
 IF OBJECT_ID('dbo.Tbl_AccountToken', 'U') IS NOT NULL DROP TABLE dbo.Tbl_AccountToken;
 IF OBJECT_ID('dbo.Tbl_TrendingOverride', 'U') IS NOT NULL DROP TABLE dbo.Tbl_TrendingOverride;
 IF OBJECT_ID('dbo.Tbl_ArticleViewDaily', 'U') IS NOT NULL DROP TABLE dbo.Tbl_ArticleViewDaily;
@@ -193,6 +194,7 @@ CREATE TABLE dbo.Tbl_RequestArticle (
     ReviewedByAdminId  VARCHAR(26) NULL CONSTRAINT FK_RequestArticle_ReviewedByAdmin REFERENCES dbo.Tbl_Admin(AdminId),
     AdminNotes         NVARCHAR(500) NULL,
     PublishedArticleId VARCHAR(26) NULL CONSTRAINT FK_RequestArticle_Article REFERENCES dbo.Tbl_Article(ArticleId),
+    ReviewVersion      VARCHAR(26) NOT NULL CONSTRAINT DF_RequestArticle_ReviewVersion DEFAULT '',
     CreatedAt          DATETIMEOFFSET NOT NULL CONSTRAINT DF_RequestArticle_CreatedAt DEFAULT SYSDATETIMEOFFSET(),
     UpdatedAt          DATETIMEOFFSET NULL,
     IsDeleted          BIT NOT NULL CONSTRAINT DF_RequestArticle_IsDeleted DEFAULT 0,
@@ -206,6 +208,20 @@ CREATE NONCLUSTERED INDEX IX_Tbl_RequestArticle_CategoryId             ON dbo.Tb
 CREATE NONCLUSTERED INDEX IX_Tbl_RequestArticle_AuthorId               ON dbo.Tbl_RequestArticle(AuthorId);
 CREATE NONCLUSTERED INDEX IX_Tbl_RequestArticle_ReaderId               ON dbo.Tbl_RequestArticle(ReaderId);
 CREATE NONCLUSTERED INDEX IX_Tbl_RequestArticle_Status                 ON dbo.Tbl_RequestArticle(Status) WHERE IsDeleted = 0;
+GO
+
+-- Durable workflow event history for Dashboard Submitted / Returned counts
+CREATE TABLE dbo.Tbl_RequestArticleWorkflowEvent (
+    WorkflowEventId  VARCHAR(26) NOT NULL PRIMARY KEY,
+    RequestArticleId VARCHAR(26) NOT NULL CONSTRAINT FK_RequestArticleWorkflowEvent_RequestArticle REFERENCES dbo.Tbl_RequestArticle(RequestArticleId),
+    EventType        NVARCHAR(20) NOT NULL CONSTRAINT CK_RequestArticleWorkflowEvent_Type CHECK (EventType IN (N'Submitted', N'Rejected')),
+    ActorId          VARCHAR(26) NULL,
+    OccurredAt       DATETIMEOFFSET NOT NULL CONSTRAINT DF_RequestArticleWorkflowEvent_OccurredAt DEFAULT SYSDATETIMEOFFSET()
+);
+GO
+
+CREATE NONCLUSTERED INDEX IX_Tbl_RequestArticleWorkflowEvent_OccurredAt_EventType ON dbo.Tbl_RequestArticleWorkflowEvent(OccurredAt, EventType);
+CREATE NONCLUSTERED INDEX IX_Tbl_RequestArticleWorkflowEvent_RequestArticleId     ON dbo.Tbl_RequestArticleWorkflowEvent(RequestArticleId);
 GO
 
 -- ----------------------------------------------------------------------------
@@ -615,9 +631,22 @@ BEGIN
       AND (@p_is_approved IS NULL OR a.IsApproved = @p_is_approved)
       AND (@p_is_active IS NULL OR a.IsActive = @p_is_active);
 
-    SELECT 
-        @v_total AS TotalCount,
+    SELECT @v_total AS TotalCount;
+
+    SELECT
         a.AuthorId,
+        a.ReaderId,
+        CAST(
+            CASE
+                WHEN a.ReaderId IS NOT NULL
+                 AND a.IsApproved = 1
+                 AND a.IsActive = 1
+                 AND r.ReaderId IS NOT NULL
+                 AND r.IsActive = 1
+                THEN 1
+                ELSE 0
+            END AS BIT
+        ) AS WritingOpen,
         a.FirstName,
         a.LastName,
         a.Email,
@@ -634,11 +663,12 @@ BEGIN
         a.CreatedAt,
         a.UpdatedAt
     FROM dbo.Tbl_Author a
+    LEFT JOIN dbo.Tbl_Reader r ON r.ReaderId = a.ReaderId AND r.IsDeleted = 0
     WHERE a.IsDeleted = 0
       AND (@p_search_keyword IS NULL OR a.FirstName LIKE N'%' + @p_search_keyword + N'%' OR a.LastName LIKE N'%' + @p_search_keyword + N'%' OR a.Email LIKE N'%' + @p_search_keyword + N'%')
       AND (@p_is_approved IS NULL OR a.IsApproved = @p_is_approved)
       AND (@p_is_active IS NULL OR a.IsActive = @p_is_active)
-    ORDER BY a.CreatedAt DESC
+    ORDER BY a.CreatedAt DESC, a.AuthorId DESC
     OFFSET @v_offset ROWS
     FETCH NEXT @p_page_size ROWS ONLY;
 END;
@@ -651,8 +681,20 @@ AS
 BEGIN
     SET NOCOUNT ON;
 
-    SELECT 
+    SELECT
         a.AuthorId,
+        a.ReaderId,
+        CAST(
+            CASE
+                WHEN a.ReaderId IS NOT NULL
+                 AND a.IsApproved = 1
+                 AND a.IsActive = 1
+                 AND r.ReaderId IS NOT NULL
+                 AND r.IsActive = 1
+                THEN 1
+                ELSE 0
+            END AS BIT
+        ) AS WritingOpen,
         a.FirstName,
         a.LastName,
         a.Email,
@@ -669,6 +711,7 @@ BEGIN
         a.CreatedAt,
         a.UpdatedAt
     FROM dbo.Tbl_Author a
+    LEFT JOIN dbo.Tbl_Reader r ON r.ReaderId = a.ReaderId AND r.IsDeleted = 0
     WHERE a.AuthorId = @p_author_id
       AND a.IsDeleted = 0;
 END;
@@ -912,16 +955,14 @@ BEGIN
       AND (@p_author_id IS NULL OR @p_author_id = '' OR r.AuthorId = @p_author_id)
       AND (@p_status IS NULL OR @p_status = N'' OR r.[Status] = @p_status);
 
-    SELECT 
-        @v_total AS TotalCount,
+    SELECT @v_total AS TotalCount;
+
+    SELECT
         r.RequestArticleId,
         r.Title,
         r.SubTitle,
         r.Slug,
-        r.Body,
         r.PhotoUrl,
-        r.PhotoCaption,
-        r.PhotoCredit,
         r.ArticleCategoryId,
         c.[Name] AS CategoryName,
         r.AuthorId,
@@ -943,7 +984,7 @@ BEGIN
       AND (@p_category_id IS NULL OR @p_category_id = '' OR r.ArticleCategoryId = @p_category_id)
       AND (@p_author_id IS NULL OR @p_author_id = '' OR r.AuthorId = @p_author_id)
       AND (@p_status IS NULL OR @p_status = N'' OR r.[Status] = @p_status)
-    ORDER BY COALESCE(r.SubmittedAt, r.CreatedAt) DESC
+    ORDER BY COALESCE(r.SubmittedAt, r.CreatedAt) DESC, r.RequestArticleId DESC
     OFFSET @v_offset ROWS
     FETCH NEXT @p_page_size ROWS ONLY;
 END;
@@ -958,7 +999,7 @@ AS
 BEGIN
     SET NOCOUNT ON;
 
-    SELECT 
+    SELECT
         r.RequestArticleId,
         r.Title,
         r.SubTitle,
@@ -978,7 +1019,8 @@ BEGIN
         r.AdminNotes,
         r.PublishedArticleId,
         r.CreatedAt,
-        r.UpdatedAt
+        r.UpdatedAt,
+        r.ReviewVersion
     FROM dbo.Tbl_RequestArticle r
     INNER JOIN dbo.Tbl_ArticleCategory c ON r.ArticleCategoryId = c.ArticleCategoryId AND c.IsDeleted = 0
     INNER JOIN dbo.Tbl_Author a ON r.AuthorId = a.AuthorId AND a.IsDeleted = 0

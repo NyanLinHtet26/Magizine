@@ -52,7 +52,8 @@ internal sealed class AdminRbacDapperService(MagizineDbContext db) : DapperServi
                     PublishedArticleId = r.PublishedArticleId,
                     AdminNotes = r.AdminNotes,
                     CreatedAt = r.CreatedAt,
-                    UpdatedAt = r.UpdatedAt
+                    UpdatedAt = r.UpdatedAt,
+                    ReviewVersion = r.ReviewVersion
                 })
                 .FirstOrDefaultAsync();
             return (T?)(object?)item;
@@ -192,7 +193,8 @@ public sealed class AdminRbacIntegrationTests : IDisposable
                 ArticleCategoryId = "01JCAT00000000000000000001",
                 AuthorId = "01JAUT00000000000000000001",
                 Status = EnumRequestArticleStatus.Submitted.ToDbString(),
-                SubmittedAt = DateTimeOffset.UtcNow
+                SubmittedAt = DateTimeOffset.UtcNow,
+                ReviewVersion = "rv-editor-01"
             },
             new TblRequestArticle
             {
@@ -203,7 +205,8 @@ public sealed class AdminRbacIntegrationTests : IDisposable
                 ArticleCategoryId = "01JCAT00000000000000000001",
                 AuthorId = "01JAUT00000000000000000001",
                 Status = EnumRequestArticleStatus.Submitted.ToDbString(),
-                SubmittedAt = DateTimeOffset.UtcNow
+                SubmittedAt = DateTimeOffset.UtcNow,
+                ReviewVersion = "rv-admin-02"
             });
 
         db.SaveChanges();
@@ -271,7 +274,8 @@ public sealed class AdminRbacIntegrationTests : IDisposable
                 RequestArticleId = "01JREQ00000000000000000001",
                 Status = "Approved",
                 IsFeatured = true,
-                IsSpotlight = true
+                IsSpotlight = true,
+                ReviewVersion = "rv-editor-01"
             });
         editorReview.StatusCode.Should().Be(HttpStatusCode.OK);
         var editorResult = await editorReview.Content.ReadFromJsonAsync<Result<RequestArticleResModel>>(JsonOptions);
@@ -285,7 +289,8 @@ public sealed class AdminRbacIntegrationTests : IDisposable
                 RequestArticleId = "01JREQ00000000000000000002",
                 Status = "Approved",
                 IsFeatured = true,
-                IsSpotlight = true
+                IsSpotlight = true,
+                ReviewVersion = "rv-admin-02"
             });
         adminReview.StatusCode.Should().Be(HttpStatusCode.OK);
         var adminResult = await adminReview.Content.ReadFromJsonAsync<Result<RequestArticleResModel>>(JsonOptions);

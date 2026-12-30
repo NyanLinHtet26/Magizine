@@ -40,7 +40,8 @@ public class WritingAccountLinkTests
             RequestArticleId = "pitch", ReaderId = reader.ReaderId, AuthorId = existing.AuthorId,
             ArticleCategoryId = "category", Title = "Pitch", SubTitle = "Test Reader",
             Body = "<p>First paragraph.</p><p>Second paragraph.</p>", Slug = "pitch",
-            Status = EnumRequestArticleStatus.Pitched.ToDbString()
+            Status = EnumRequestArticleStatus.Pitched.ToDbString(),
+            ReviewVersion = "rv-pitch-1"
         };
         db.AddRange(reader, existing, pitch,
             new TblArticleCategory { ArticleCategoryId = "category", Name = "Category", Slug = "category" });
@@ -54,7 +55,7 @@ public class WritingAccountLinkTests
             new HttpContextAccessor(),
             NullLogger<RequestArticleService>.Instance);
         var before = await service.ListWritingAccountsAsync();
-        Assert.False(Assert.Single(before.Data!).WritingOpen);
+        Assert.False(Assert.Single(before.Data!.Items).WritingOpen);
 
         var result = await service.ResolveWritingAsync(new OpenWritingReqModel
         {
@@ -102,13 +103,15 @@ public class WritingAccountLinkTests
         {
             RequestArticleId = "01JPITCH000000000000000001", ReaderId = reader.ReaderId, AuthorId = author.AuthorId,
             ArticleCategoryId = "01JCAT00000000000000000001", Title = "Waiting Pitch", Body = "Visible pitch body",
-            Slug = "waiting-pitch", Status = EnumRequestArticleStatus.Pitched.ToDbString()
+            Slug = "waiting-pitch", Status = EnumRequestArticleStatus.Pitched.ToDbString(),
+            ReviewVersion = "rv-pitch-2"
         };
         var privateDraft = new TblRequestArticle
         {
             RequestArticleId = "01JDRAFT000000000000000001", ReaderId = reader.ReaderId, AuthorId = author.AuthorId,
             ArticleCategoryId = "01JCAT00000000000000000001", Title = "Private Draft", Body = "Secret unpublished draft",
-            Slug = "private-draft", Status = EnumRequestArticleStatus.Draft.ToDbString()
+            Slug = "private-draft", Status = EnumRequestArticleStatus.Draft.ToDbString(),
+            ReviewVersion = "rv-draft-1"
         };
         db.AddRange(reader, author, pitched, privateDraft,
             new TblArticleCategory { ArticleCategoryId = "01JCAT00000000000000000001", Name = "Culture", Slug = "culture" });
@@ -124,7 +127,7 @@ public class WritingAccountLinkTests
 
         var listed = await service.ListWritingAccountsAsync();
         Assert.True(listed.IsSuccess);
-        var pitches = Assert.Single(listed.Data!).Pitches;
+        var pitches = Assert.Single(listed.Data!.Items).Pitches;
         Assert.Equal("Visible pitch body", pitches.Single(p => p.RequestArticleId == pitched.RequestArticleId).Body);
         Assert.Null(pitches.Single(p => p.RequestArticleId == privateDraft.RequestArticleId).Body);
 
@@ -159,7 +162,8 @@ public class WritingAccountLinkTests
         {
             RequestArticleId = "01JPITCH000000000000000002", ReaderId = reader.ReaderId, AuthorId = pausedAuthor.AuthorId,
             ArticleCategoryId = "01JCAT00000000000000000002", Title = "Second Pitch", Body = "Body",
-            Slug = "second-pitch", Status = EnumRequestArticleStatus.Pitched.ToDbString()
+            Slug = "second-pitch", Status = EnumRequestArticleStatus.Pitched.ToDbString(),
+            ReviewVersion = "rv-pitch-3"
         };
         db.AddRange(reader, pausedAuthor, pitch,
             new TblArticleCategory { ArticleCategoryId = "01JCAT00000000000000000002", Name = "Essays", Slug = "essays" });

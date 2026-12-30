@@ -356,11 +356,13 @@ public sealed class NotificationTriggersIntegrationTests : IDisposable
                 NullLogger<AdminRequestArticleService>.Instance,
                 TimeProvider.System);
 
+            var initialVersion = (await db.TblRequestArticles.AsNoTracking().SingleAsync(r => r.RequestArticleId == draftId)).ReviewVersion;
             var returnRes = await adminReqService.ReviewRequestArticle(new ReviewRequestArticleReqModel
             {
                 RequestArticleId = draftId,
                 Status = "Rejected",
-                AdminNotes = "Tighten the opening paragraph."
+                AdminNotes = "Tighten the opening paragraph.",
+                ReviewVersion = initialVersion
             });
             returnRes.IsSuccess.Should().BeTrue();
 
@@ -377,10 +379,12 @@ public sealed class NotificationTriggersIntegrationTests : IDisposable
                 new RequestArticleDetailReqModel { RequestArticleId = draftId });
             resubmitRes.IsSuccess.Should().BeTrue();
 
+            var resubmittedVersion = (await db.TblRequestArticles.AsNoTracking().SingleAsync(r => r.RequestArticleId == draftId)).ReviewVersion;
             var publishRes = await adminReqService.ReviewRequestArticle(new ReviewRequestArticleReqModel
             {
                 RequestArticleId = draftId,
-                Status = "Approved"
+                Status = "Approved",
+                ReviewVersion = resubmittedVersion
             });
             publishRes.IsSuccess.Should().BeTrue();
         }

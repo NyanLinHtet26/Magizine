@@ -63,6 +63,37 @@ internal sealed class PublicDeskInMemoryDapperService(MagizineDbContext db) : Da
     public override Task<List<T>> GetListAsync<T>(string query, object? parameters = null)
         => Task.FromResult(new List<T>());
 
+    public override async Task<(T1?, List<T2>)> GetMultipleListAsync<T1, T2>(
+        string query,
+        object? parameters = null)
+        where T1 : default
+    {
+        if (query == "fn_get_request_article_list" && typeof(T2) == typeof(RequestArticleSummaryResModel))
+        {
+            var authorId = parameters?.GetType().GetProperty("p_author_id")?.GetValue(parameters)?.ToString();
+            var rows = await db.TblRequestArticles
+                .AsNoTracking()
+                .Where(r => authorId == null || r.AuthorId == authorId)
+                .Select(r => new RequestArticleSummaryResModel
+                {
+                    RequestArticleId = r.RequestArticleId,
+                    Title = r.Title,
+                    Slug = r.Slug,
+                    ArticleCategoryId = r.ArticleCategoryId,
+                    CategoryName = "Essays",
+                    AuthorId = r.AuthorId,
+                    AuthorName = "Author",
+                    Status = r.Status,
+                    CreatedAt = r.CreatedAt
+                })
+                .ToListAsync();
+
+            return ((T1?)(object)(long)rows.Count, rows.Cast<T2>().ToList());
+        }
+
+        return (default, []);
+    }
+
     public override async Task<PagedResult<T>> GetPagedListAsync<T>(
         string query,
         object? parameters,
